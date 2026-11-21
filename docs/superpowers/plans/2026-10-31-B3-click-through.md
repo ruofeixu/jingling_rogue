@@ -93,7 +93,7 @@
 
 ### Task 7：Cocos 真机点一局（人工）
 
-- [ ] 在 Cocos 预览（`localhost:7456`）从 `boot.scene` 点完一局短征，截图 title / battle / catch / summary / victory 或 defeat，逐张看。**卡住条件：** 本机没有预览进程时记为未完成，不用无头测试冒充。
+- [x] 在 Cocos 预览（`localhost:7456`）从 `boot.scene` 点完一局短征，截图 title / battle / catch / summary / victory 或 defeat，逐张看。**卡住条件：** 本机没有预览进程时记为未完成，不用无头测试冒充。
 
 ## 执行记录（2026-10-31）
 
@@ -113,7 +113,7 @@
   三局都是胜局，没有走到败局页；败局页的提交与回厅由 `outcome.test.ts` 覆盖，旅程未覆盖。
 - `pnpm test`：core 263 / presentation 354 / platform 17，含类型检查与 vendor 漂移检查；`pnpm check:forbidden` clean。
 - `pnpm test` 的类型检查只覆盖 `packages/`，不覆盖 `assets/scripts/`。另用 Cocos 的 `temp/declarations/cc.d.ts` 加指向 `creator-entry.ts` / presentation 源码的 vendor 替身，对 `AppShell.ts`、`product-run.ts` 做了一次 strict 类型检查：本次改动无报错。唯一报错是 `AppShell.ts:64` 的 `type AccountProgress` 从 `jinglingCore` 导入，而 `creator-entry.ts` 没导出它；这一行在 HEAD 就存在，不是本次引入，Cocos 编译只擦类型所以运行不受影响。记为缺口：`assets/scripts/` 没有类型检查门。
-- **Task 7 未完成**：本机 `localhost:7456` 没有预览进程，Cocos Creator 未运行。
+- **Task 7（2026-11-22）完成**：`boot.scene` 预览从标题点完短征回到标题，202 次真实按钮。截图与看图记录：`docs/ui/baselines/evidence/2026-11-22/`。控制台无 `12002`、无运行时 error。点得通，但战斗立绘叠层、结算「没有变化」文案与选项不符，归 B5，不挡 B3。
 - 2026-11-01：负责人开了预览但画面空白。查到三个在 HEAD 就有的渲染问题并修掉（`app-shell-contract.test.ts`、`u16-skin-skeleton.test.ts` 加了回归测试）：
   1. 壳层根节点继承 Boot 的 DEFAULT 层，UI 相机只画 UI_2D/UI_3D → 改为固定 `Layers.Enum.UI_2D`。
   2. Boot 挂在 UI 相机（z=1000）下，整页贴在相机平面上被裁 → 宿主 `setWorldPosition(x, y, 0)`。

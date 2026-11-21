@@ -52,4 +52,11 @@ describe("ink splash on hit (B5d)", () => {
     expect(battle).toMatch(/ratio < from[\s\S]{0,1200}playInkSplash/);
     expect(battle).toMatch(/!reduceMotion[\s\S]{0,200}playInkSplash|playInkSplash[\s\S]{0,200}reduceMotion/);
   });
+
+  it("destroys the splash material and stops the tween if the node dies early", () => {
+    const fx = read("assets/scripts/app/ui/InkSplash.ts");
+    expect(fx).toMatch(/material\.destroy\(/);
+    expect(fx).toContain("Tween.stopAllByTarget");
+    expect(fx).toContain("NODE_DESTROYED");
+  });
 });

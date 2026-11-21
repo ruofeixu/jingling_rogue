@@ -49,15 +49,25 @@ export function playInkSplash(parent: Node, opts: InkSplashOptions): Node | null
   apply(0);
 
   const state = { progress: 0 };
+  let cleaned = false;
+  const cleanup = (): void => {
+    if (cleaned) {
+      return;
+    }
+    cleaned = true;
+    Tween.stopAllByTarget(state);
+    material.destroy();
+  };
   tween(state)
     .to(INK_FX.splashSeconds, { progress: 1 }, { onUpdate: () => apply(state.progress) })
     .call(() => {
-      Tween.stopAllByTarget(state);
+      cleanup();
       if (node.isValid) {
         node.removeFromParent();
         node.destroy();
       }
     })
     .start();
+  node.on(Node.EventType.NODE_DESTROYED, cleanup);
   return node;
 }

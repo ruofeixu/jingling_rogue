@@ -222,7 +222,11 @@ export class BattleScreen {
         action.enabled && onAction ? () => onAction(action.id) : undefined,
       );
       if (selected) {
-        const outline = button.addComponent(Graphics);
+        const ring = new Node("selected-ring");
+        ring.layer = button.layer;
+        button.addChild(ring);
+        ring.addComponent(UITransform).setContentSize(slot.width, slot.height);
+        const outline = ring.addComponent(Graphics);
         outline.rect(-slot.width / 2, -slot.height / 2, slot.width, slot.height);
         outline.lineWidth = SPACE.xs;
         outline.strokeColor = new Color(COLOR.accent[0], COLOR.accent[1], COLOR.accent[2], 255);

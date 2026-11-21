@@ -49,6 +49,19 @@ export class UiSkin {
   private inkEffect: EffectAsset | null | undefined = undefined;
   /** 水墨溅墨 effect，规则同 inkEffect。 */
   private splashEffect: EffectAsset | null | undefined = undefined;
+  /** 正在飞的贴图/字体/effect 数。归零才派发 ready，避免每张图都整页重挂。 */
+  private inflight = 0;
+
+  private noteLoadStart(): void {
+    this.inflight += 1;
+  }
+
+  private noteLoadEnd(): void {
+    this.inflight = Math.max(0, this.inflight - 1);
+    if (this.inflight === 0) {
+      director.emit(UI_SKIN_READY_EVENT);
+    }
+  }
 
   static shared(): UiSkin {
     if (!UiSkin.instance) {
@@ -103,15 +116,17 @@ export class UiSkin {
     // 因为 UI 图是 texture-type 导入，没有独立 spriteFrame 子资源）。
     // 加载完成后派发 ready 事件，让 AppShell 重刷并用上刚就绪的贴图。
     this.frames.set(name, null);
+    this.noteLoadStart();
     this.bundle.load(`${name}/texture`, Texture2D, (err, texture) => {
       if (err || !texture) {
         this.frames.set(name, null);
+        this.noteLoadEnd();
         return;
       }
       const sf = new SpriteFrame();
       sf.texture = texture;
       this.frames.set(name, sf);
-      director.emit(UI_SKIN_READY_EVENT);
+      this.noteLoadEnd();
     });
     return null;
   }
@@ -122,8 +137,10 @@ export class UiSkin {
       return;
     }
     this.splashEffect = null;
+    this.noteLoadStart();
     this.bundle.load("effects/ink-splash", EffectAsset, (err, effect) => {
       this.splashEffect = err || !effect ? null : effect;
+      this.noteLoadEnd();
     });
   }
 
@@ -147,8 +164,10 @@ export class UiSkin {
       return;
     }
     this.inkEffect = null;
+    this.noteLoadStart();
     this.bundle.load("effects/ink-wash", EffectAsset, (err, effect) => {
       this.inkEffect = err || !effect ? null : effect;
+      this.noteLoadEnd();
     });
   }
 
@@ -181,12 +200,12 @@ export class UiSkin {
       return null;
     }
     this.titleFont = null;
+    this.noteLoadStart();
     this.bundle.load("fonts/title", TTFFont, (err, font) => {
-      if (err || !font) {
-        return;
+      if (!err && font) {
+        this.titleFont = font;
       }
-      this.titleFont = font;
-      director.emit(UI_SKIN_READY_EVENT);
+      this.noteLoadEnd();
     });
     return null;
   }

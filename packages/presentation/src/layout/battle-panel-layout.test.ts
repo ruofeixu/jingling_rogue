@@ -156,6 +156,12 @@ describe("battle panel wiring (B5d)", () => {
     expect(battle).toContain("COLOR.accent");
     expect(battle).toMatch(/selectedId/);
   });
+
+  it("puts the selected outline Graphics on a child node, not on the button", () => {
+    // makeButton 已经在按钮节点上挂了 Sprite/Graphics；再挂一份会触发 warnID 12002。
+    expect(battle).not.toMatch(/button\.addComponent\(Graphics\)/);
+    expect(battle).toMatch(/addComponent\(Graphics\)/);
+  });
 });
 
 describe("item tooltip (B5d)", () => {

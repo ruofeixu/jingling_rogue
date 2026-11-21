@@ -84,30 +84,29 @@ export function makeButton(parent: Node, opts: ButtonOptions, onTap?: () => void
     g.roundRect(-half.w, -half.h, opts.width, opts.height, RADIUS.control);
     g.fillColor = vermilion ? color(COLOR.accent) : color(COLOR.panel, 235);
     g.fill();
-    const ink = node.addComponent(Graphics);
     if (vermilion) {
-      ink.roundRect(-half.w, -half.h, opts.width, opts.height, RADIUS.control);
-      ink.strokeColor = shade(COLOR.accent, 0.78);
-      ink.lineWidth = SPACE.xs / 2;
-      ink.stroke();
+      g.roundRect(-half.w, -half.h, opts.width, opts.height, RADIUS.control);
+      g.strokeColor = shade(COLOR.accent, 0.78);
+      g.lineWidth = SPACE.xs / 2;
+      g.stroke();
     } else {
       const inset = RADIUS.control;
-      ink.strokeColor = color(COLOR.ink, 200);
-      ink.lineWidth = 2;
-      ink.moveTo(-half.w + inset, half.h);
-      ink.lineTo(half.w - inset, half.h);
-      ink.stroke();
-      ink.lineWidth = 3;
-      ink.moveTo(-half.w + inset, -half.h);
-      ink.lineTo(half.w - inset, -half.h);
-      ink.stroke();
-      ink.strokeColor = color(COLOR.edge, 150);
-      ink.lineWidth = 1.5;
-      ink.moveTo(-half.w, half.h * 0.5);
-      ink.lineTo(-half.w, -half.h * 0.5);
-      ink.moveTo(half.w, half.h * 0.5);
-      ink.lineTo(half.w, -half.h * 0.5);
-      ink.stroke();
+      g.strokeColor = color(COLOR.ink, 200);
+      g.lineWidth = 2;
+      g.moveTo(-half.w + inset, half.h);
+      g.lineTo(half.w - inset, half.h);
+      g.stroke();
+      g.lineWidth = 3;
+      g.moveTo(-half.w + inset, -half.h);
+      g.lineTo(half.w - inset, -half.h);
+      g.stroke();
+      g.strokeColor = color(COLOR.edge, 150);
+      g.lineWidth = 1.5;
+      g.moveTo(-half.w, half.h * 0.5);
+      g.lineTo(-half.w, -half.h * 0.5);
+      g.moveTo(half.w, half.h * 0.5);
+      g.lineTo(half.w, -half.h * 0.5);
+      g.stroke();
     }
   }
   if (!opts.action.enabled) {

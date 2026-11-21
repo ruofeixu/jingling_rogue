@@ -123,6 +123,19 @@ describe("U16 skin skeleton: graceful fallback contract", () => {
     expect(src).toContain("COLOR.accent");
   });
 
+  it("draws fallback fill and ink on one Graphics (Cocos 3.8 allows one uiComp per node)", () => {
+    // 引擎 warnID 12002：同一节点第二个 UIRenderer 进不了 uiComp，墨线会丢、控制台刷警告。
+    const src = read("Button.ts");
+    const fallback = src.slice(src.indexOf("// 回退"), src.indexOf("if (!opts.action.enabled)"));
+    expect(fallback).toContain("addComponent(Graphics)");
+    expect(fallback.match(/addComponent\(Graphics\)/g) ?? []).toHaveLength(1);
+  });
+
+  it("paints hp fill and highlight on one Graphics", () => {
+    const src = read("HpBar.ts");
+    expect(src.match(/fillNode\.addComponent\(Graphics\)/g) ?? []).toHaveLength(1);
+  });
+
   it("keeps the disabled reason out of the button label (B5b)", () => {
     // "队伍（没有可换的伙伴）" 挤成一行；原因放到按钮下方一行小字。
     const src = read("Button.ts");
@@ -151,5 +164,19 @@ describe("U16 skin skeleton: first-frame loading contract", () => {
 
     expect(noBundleBranch).toContain("return null");
     expect(noBundleBranch).not.toContain("this.frames.set(name, null)");
+  });
+
+  it("does not emit skin-ready from each texture or font callback", () => {
+    const src = read("UiSkin.ts");
+    const getFrame = src.slice(src.indexOf("getFrame("), src.indexOf("requestSplashEffect("));
+    const getTitleFont = src.slice(src.indexOf("getTitleFont("), src.indexOf("sliceOf("));
+    expect(getFrame).not.toContain("director.emit(UI_SKIN_READY_EVENT)");
+    expect(getTitleFont).not.toContain("director.emit(UI_SKIN_READY_EVENT)");
+  });
+
+  it("emits skin-ready when in-flight loads drain to zero", () => {
+    const src = read("UiSkin.ts");
+    expect(src).toMatch(/inflight/);
+    expect(src).toMatch(/director\.emit\(UI_SKIN_READY_EVENT\)/);
   });
 });

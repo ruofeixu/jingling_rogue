@@ -51,6 +51,12 @@ describe("U5 starter renderer contract", () => {
     expect(src).toContain("destroy");
   });
 
+  it("puts the selected-card outline Graphics on a child node, not on the panel", () => {
+    const src = read();
+    expect(src).not.toMatch(/card\.addComponent\(Graphics\)/);
+    expect(src).toMatch(/addComponent\(Graphics\)/);
+  });
+
   it("is wired into the shell", () => {
     const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8");
 

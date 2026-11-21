@@ -47,6 +47,13 @@ describe("ink wash transition (B5d)", () => {
     expect(/new Color\(\s*\d+\s*,\s*\d+\s*,\s*\d+/.test(wash)).toBe(false);
   });
 
+  it("destroys the wash material and stops the tween if the node dies early", () => {
+    const wash = read("assets/scripts/app/ui/InkWash.ts");
+    expect(wash).toMatch(/material\.destroy\(/);
+    expect(wash).toContain("Tween.stopAllByTarget");
+    expect(wash).toContain("NODE_DESTROYED");
+  });
+
   it("plays on page changes only, never on same-page refreshes or reduced motion", () => {
     const shell = read("assets/scripts/app/AppShell.ts");
 

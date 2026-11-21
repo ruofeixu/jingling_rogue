@@ -53,7 +53,6 @@ export function makeHpBar(parent: Node, opts: HpBarOptions): HpBarHandle {
   node.addChild(fillNode);
   fillNode.addComponent(UITransform);
   const fill = fillNode.addComponent(Graphics);
-  const highlight = fillNode.addComponent(Graphics);
 
   // Graphics 每次 clear + 重绘都会重建网格，且不参与合批。
   // 按整像素宽度和色调去重，宽度没变就不重画。
@@ -71,7 +70,6 @@ export function makeHpBar(parent: Node, opts: HpBarOptions): HpBarHandle {
     paintedW = innerW;
     paintedTone = tone;
     fill.clear();
-    highlight.clear();
     if (innerW <= 0 || innerH <= 0) {
       return;
     }
@@ -82,9 +80,9 @@ export function makeHpBar(parent: Node, opts: HpBarOptions): HpBarHandle {
     fill.fillColor = color(HP_COLOR[tone]);
     fill.fill();
     const hiH = innerH * 0.35;
-    highlight.roundRect(x, y + innerH - hiH, innerW, hiH, fillRadius);
-    highlight.fillColor = tint(HP_COLOR[tone], 0.45);
-    highlight.fill();
+    fill.roundRect(x, y + innerH - hiH, innerW, hiH, fillRadius);
+    fill.fillColor = tint(HP_COLOR[tone], 0.45);
+    fill.fill();
   };
 
   paint(opts.ratio, opts.tone);

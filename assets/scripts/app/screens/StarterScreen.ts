@@ -77,7 +77,11 @@ export class StarterScreen {
         height: slot.height,
       });
       if (selected) {
-        const outline = card.addComponent(Graphics);
+        const ring = new Node("selected-ring");
+        ring.layer = card.layer;
+        card.addChild(ring);
+        ring.addComponent(UITransform).setContentSize(slot.width, slot.height);
+        const outline = ring.addComponent(Graphics);
         const halfW = slot.width / 2;
         const halfH = slot.height / 2;
         outline.rect(-halfW, -halfH, slot.width, slot.height);

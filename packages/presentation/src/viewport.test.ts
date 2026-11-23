@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DESIGN_HEIGHT, DESIGN_WIDTH, buildViewport } from "./viewport.ts";
+import { DESIGN_HEIGHT, DESIGN_WIDTH, buildViewport, contentCenterOffset } from "./viewport.ts";
 
 describe("viewport model", () => {
   it("keeps the 750x1334 design resolution as the single source", () => {
@@ -48,6 +48,18 @@ describe("viewport model", () => {
     expect(vp.safe.bottom).toBe(34);
     expect(vp.content.height).toBe(1334 - 47 - 34);
     expect(vp.content.width).toBe(750);
+  });
+
+  it("shifts the content origin down when the top inset is larger than the bottom (B5c)", () => {
+    const vp = buildViewport({
+      width: 750,
+      height: 1334,
+      safeArea: { top: 80, bottom: 20, left: 10, right: 0 },
+    });
+    const origin = contentCenterOffset(vp);
+
+    expect(origin.x).toBe((10 - 0) / 2);
+    expect(origin.y).toBe((20 - 80) / 2);
   });
 
   it("defaults the safe area to zero and clamps negative input", () => {

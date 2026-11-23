@@ -73,7 +73,7 @@ export function applyBattleEnd(slice: ClassicSlice, battle: PartyBattle): void {
     return;
   }
   if (battle.result === "fled") {
-    slice.skipCatch();
+    slice.noteFlee();
     return;
   }
   slice.noteLoss();

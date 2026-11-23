@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getArt } from "../tables/load-tables.ts";
-import { boonKindLabel, formatAilment, formatArtHint, formatArtPlay, formatBattleNudge, formatBoonHint, formatBoonTaken, formatCodexEntry, formatCodexLog, formatCodexSheet, formatEggTier, formatFooter, formatMiss, formatNextHint, formatRunHarvest, formatRunSummary, formatSealResult, formatSpentArt, GLOSSARY, CODEX_PAGE_SIZE, listCodexSpirits } from "./copy.ts";
+import { boonKindLabel, formatAffinityRule, formatAilment, formatArtHint, formatArtPlay, formatBattleNudge, formatBoonHint, formatBoonTaken, formatCodexEntry, formatCodexLog, formatCodexSheet, formatEggTier, formatEncounterHint, formatFooter, formatMatchWord, formatMiss, formatNextHint, formatRunHarvest, formatRunSummary, formatSealResult, formatSpentArt, formatStrike, GLOSSARY, CODEX_PAGE_SIZE, listCodexSpirits } from "./copy.ts";
 import { PORTRAIT_IDS } from "../assets/manifest.ts";
 import { loadTables } from "../tables/load-tables.ts";
 
@@ -23,6 +23,49 @@ describe("egg tier copy", () => {
     expect(formatEggTier("shang")).toBe("上");
     expect(formatEggTier("te")).toBe("特");
     expect(formatEggTier("epic")).toBe("奇");
+  });
+});
+
+describe("affinity match copy", () => {
+  it("names double damage as 克制 and half damage as 受制", () => {
+    expect(formatMatchWord(2)).toBe("克制");
+    expect(formatMatchWord(4)).toBe("克制");
+    expect(formatMatchWord(0.5)).toBe("受制");
+    expect(formatMatchWord(1)).toBe("平常");
+  });
+
+  it("tells a new player what flame beats and fears", () => {
+    expect(formatAffinityRule(["炎"])).toBe("克木、霜，怕潮、岩");
+    expect(formatAffinityRule(["flame"])).toBe("克木、霜，怕潮、岩");
+  });
+
+  it("points at the art that beats the foe", () => {
+    const line = formatEncounterHint({
+      prefix: "遭遇开始。",
+      foeName: "灯蛾",
+      foeAffinities: ["wood"],
+      arts: [{ name: "灶爪余", affinity: "flame" }],
+    });
+    expect(line).toBe("遭遇开始。灯蛾属木。「灶爪余」克制，点它出招。");
+  });
+
+  it("says the hit was super effective and how much hp was lost", () => {
+    expect(
+      formatStrike({
+        artName: "灶爪余",
+        artAffinity: "flame",
+        foeAffinities: ["wood"],
+        foeName: "灯蛾",
+        dealt: 18,
+        foeDown: false,
+        taken: 6,
+      }),
+    ).toBe("灶爪余克制，灯蛾掉18，你掉6。");
+  });
+
+  it("writes the eight-type chart into the glossary", () => {
+    expect(GLOSSARY.find((row) => row.term === "灵性")?.body).toContain("炎克木霜");
+    expect(GLOSSARY.find((row) => row.term === "灵性")?.body).toContain("克制");
   });
 });
 
@@ -57,6 +100,8 @@ describe("battle and glossary copy", () => {
   it("explains shop boons", () => {
     expect(formatBoonHint("atk", 4)).toBe("本局全队攻+4");
     expect(formatBoonHint("catch", 0.08)).toBe("收契率+8%");
+    expect(formatBoonHint("ether", 10)).toMatch(/放进囊中/);
+    expect(formatBoonHint("ether", 10, "bag")).toBe("回复灵力");
     expect(formatBoonTaken("铁爪", "本局全队攻+4")).toBe("带走铁爪。本局全队攻+4");
   });
 

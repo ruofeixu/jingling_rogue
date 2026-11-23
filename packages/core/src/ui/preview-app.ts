@@ -874,9 +874,24 @@ export class PreviewApp {
       return;
     }
     battle.choose({ type: "run" });
-    this.log = "逃走了。";
     this.syncBattle();
+    this.log = "逃走了。它还在，这一波没有奖励。";
   }
+}
+
+export function settleCurrentFight(app: PreviewApp): void {
+  const slice = app.slice;
+  if (!slice) {
+    return;
+  }
+  if (slice.phase === "battle") {
+    slice.noteWin();
+  }
+  if (slice.phase === "catch") {
+    slice.skipCatch();
+  }
+  app.battle = null;
+  app.refresh();
 }
 
 export function beginUiRun(opts: {
@@ -995,7 +1010,12 @@ export function runUiSmoke(seed: string): { screens: string[]; taps: string[]; d
   tap(shop, "新的旅途");
   tap(shop, "经典");
   tap(shop, getSpirit("zao_li").name);
-  tap(shop, "走");
+  if (shop.slice?.phase === "battle") {
+    shop.slice.noteWin();
+    shop.battle = null;
+    shop.refresh();
+    acc.screens.add(shop.screen);
+  }
   if (shop.screen === "catch") {
     tap(shop, "放过");
   }
@@ -1030,13 +1050,17 @@ export function runUiSmoke(seed: string): { screens: string[]; taps: string[]; d
     mapped.slice.run.hasMap = true;
   }
   mapped.skipTo(10);
-  for (let i = 0; i < 8 && mapped.screen === "battle"; i += 1) {
-    tap(mapped, "走");
-    // tap 会改 screen；for 条件里的收窄到这里已经过期。
-    if ((mapped.screen as string) === "catch") {
+  for (let i = 0; i < 8 && mapped.screen !== "map"; i += 1) {
+    if (mapped.screen === "battle" && mapped.slice?.phase === "battle") {
+      mapped.slice.noteWin();
+      mapped.battle = null;
+      mapped.refresh();
+      acc.screens.add(mapped.screen);
+    }
+    if (mapped.screen === "catch") {
       tap(mapped, "放过");
     }
-    if ((mapped.screen as string) === "shop") {
+    if (mapped.screen === "shop") {
       const boon = mapped.labels().find((label) => !["再择", "小药", "摘要", "奇遇", "空地", "回厅"].includes(label));
       if (boon) {
         tap(mapped, boon);
@@ -1153,6 +1177,7 @@ export function walkPlayableUi(seed: string): { screens: string[]; taps: string[
       tap(app, "返回");
       tap(app, "囊");
       tap(app, "返回");
+      tap(app, "走");
       if (mode === "短征" && id === "zao_li") {
         tap(app, "术");
       }

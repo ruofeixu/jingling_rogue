@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { THEME } from "@jingling/core";
-import { COLOR, MOTION, RADIUS, SPACE, TYPE, toHex, toRgba } from "./tokens.ts";
+import { COLOR, MOTION, RADIUS, SPACE, TYPE, inkToneForAffinity, toHex, toRgba } from "./tokens.ts";
 
 describe("design tokens", () => {
   it("keeps colors in sync with the shipped ink theme", () => {
@@ -55,6 +55,15 @@ describe("design tokens", () => {
     expect(MOTION.fast).toBeLessThan(MOTION.normal);
     expect(MOTION.reducedMaxMs).toBe(150);
     expect(MOTION.normal).toBeLessThanOrEqual(400);
+  });
+
+  it("picks skill-start ink from the palette by affinity", () => {
+    expect(inkToneForAffinity("flame")).toEqual(COLOR.accent);
+    expect(inkToneForAffinity("tide")).toEqual(COLOR.muted);
+    expect(inkToneForAffinity("wood")).toEqual(COLOR.ink);
+    expect(inkToneForAffinity("unknown")).toEqual(COLOR.ink);
+    expect(Object.values(COLOR)).toContainEqual(inkToneForAffinity("flame"));
+    expect(Object.values(COLOR)).toContainEqual(inkToneForAffinity("tide"));
   });
 
   it("freezes token groups so renderers cannot mutate them", () => {

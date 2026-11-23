@@ -160,6 +160,121 @@ export function formatSpentArt(name: string): string {
   return `${name} 灵力已尽。换一张，或点「术」竭力一击。`;
 }
 
+/** 伤害倍率收成玩家能看懂的三个词。2 倍及以上是克制，低于 1 是受制。 */
+export function formatMatchWord(mod: number): "克制" | "受制" | "平常" {
+  if (mod >= 2) {
+    return "克制";
+  }
+  if (mod > 0 && mod < 1) {
+    return "受制";
+  }
+  return "平常";
+}
+
+const AFFINITY_BY_CN: Record<string, Affinity> = {
+  炎: "flame",
+  潮: "tide",
+  岩: "stone",
+  木: "wood",
+  霆: "bolt",
+  霜: "frost",
+  影: "shade",
+  光: "light",
+};
+
+function resolveAffinity(nameOrId: string): Affinity | null {
+  if (nameOrId in AFFINITY_CN) {
+    return nameOrId as Affinity;
+  }
+  return AFFINITY_BY_CN[nameOrId] ?? null;
+}
+
+/** 这一灵性打谁疼、怕谁。中文名或表 id 都可以。 */
+export function formatAffinityRule(namesOrIds: readonly string[]): string {
+  const ids = namesOrIds.map(resolveAffinity).filter((id): id is Affinity => id !== null);
+  if (ids.length === 0) {
+    return "克制 —";
+  }
+  const chart = loadTables().typeChart;
+  const strong: string[] = [];
+  const weak: string[] = [];
+  for (const id of ids) {
+    for (const defender of Object.keys(chart[id]) as Affinity[]) {
+      const mod = chart[id][defender];
+      const label = AFFINITY_CN[defender];
+      if (mod >= 2 && !strong.includes(label)) {
+        strong.push(label);
+      }
+      if (mod > 0 && mod < 1 && !weak.includes(label)) {
+        weak.push(label);
+      }
+    }
+  }
+  const parts: string[] = [];
+  if (strong.length > 0) {
+    parts.push(`克${strong.join("、")}`);
+  }
+  if (weak.length > 0) {
+    parts.push(`怕${weak.join("、")}`);
+  }
+  return parts.join("，") || "无明显克制";
+}
+
+/** 开战第一句：对手属什么，手上哪一式克制。 */
+export function formatEncounterHint(opts: {
+  prefix: string;
+  foeName: string;
+  foeAffinities: readonly Affinity[];
+  arts: readonly { name: string; affinity: Affinity }[];
+}): string {
+  const aff = opts.foeAffinities.map((id) => AFFINITY_CN[id]).join("·");
+  const who = aff ? `${opts.foeName}属${aff}` : opts.foeName;
+  let best: { name: string; mod: number } | null = null;
+  if (opts.foeAffinities.length > 0) {
+    const chart = loadTables().typeChart;
+    for (const art of opts.arts) {
+      const mod = affinityMod(art.affinity, [...opts.foeAffinities], chart);
+      if (!best || mod > best.mod) {
+        best = { name: art.name, mod };
+      }
+    }
+  }
+    if (best && best.mod >= 2) {
+      return `${opts.prefix}${who}。「${best.name}」克制，点它出招。`;
+    }
+  if (best && best.mod < 1) {
+    return `${opts.prefix}${who}。手上的术受制。`;
+  }
+  return `${opts.prefix}${who}。点「出招」看克制。`;
+}
+
+/** 一击之后的战况：克制与否、掉了多少、有没有倒下。 */
+export function formatStrike(opts: {
+  artName: string;
+  artAffinity: Affinity;
+  foeAffinities: readonly Affinity[];
+  foeName: string;
+  dealt: number;
+  foeDown: boolean;
+  taken: number;
+}): string {
+  const word =
+    opts.foeAffinities.length > 0
+      ? formatMatchWord(affinityMod(opts.artAffinity, [...opts.foeAffinities], loadTables().typeChart))
+      : "";
+  const head = word && word !== "平常" ? `${opts.artName}${word}` : opts.artName;
+  const parts = [head];
+  if (opts.foeDown) {
+    parts.push(`${opts.foeName}倒下了`);
+  } else if (opts.dealt > 0) {
+    parts.push(`${opts.foeName}掉${opts.dealt}`);
+  }
+  if (opts.taken > 0) {
+    parts.push(`你掉${opts.taken}`);
+  }
+  return `${parts.join("，")}。`;
+}
+
 export function formatBattleNudge(opts: {
   foeAffinities: Affinity[];
   activeArts: Affinity[];
@@ -223,7 +338,7 @@ export function boonKindLabel(kind: string): string {
   return BOON_KIND_CN[kind] ?? "增益";
 }
 
-export function formatBoonHint(kind: string, value: number): string {
+export function formatBoonHint(kind: string, value: number, place: "shop" | "bag" = "shop"): string {
   if (kind === "atk") {
     return `本局全队攻+${value}`;
   }
@@ -246,7 +361,19 @@ export function formatBoonHint(kind: string, value: number): string {
     return `经验+${Math.round(value * 100)}%`;
   }
   if (kind === "potion") {
-    return `囊中小药+1`;
+    return `用药次数+1`;
+  }
+  if (kind === "ether") {
+    return place === "bag" ? "回复灵力" : "放进囊中，用药可回复灵力";
+  }
+  if (kind === "ppUp") {
+    return place === "bag" ? "略回灵力" : "放进囊中，用药可略回灵力";
+  }
+  if (kind === "ppMax") {
+    return place === "bag" ? "回满灵力" : "放进囊中，用药可回满灵力";
+  }
+  if (kind === "cleanse") {
+    return place === "bag" ? "解除异常" : "放进囊中，用药可解除异常";
   }
   if (kind === "map") {
     return `打开山河图，可择境域`;
@@ -363,8 +490,8 @@ export function formatCodexLog(id: string): string {
 export const GLOSSARY: { term: string; body: string }[] = [
   { term: "精怪", body: "隙中的生灵。对战、收契、编队的对象。" },
   { term: "契录", body: "精怪名册。大厅可翻全部，点开看数值与魂契；有立绘的看立绘，无立绘的只看剪影。" },
-  { term: "灵性", body: "炎潮岩木霆霜影光八性。相克会改变术法伤害。" },
-  { term: "术法", body: "战斗中先点「术」，再点术签使出。每张有灵力次数。" },
+  { term: "灵性", body: "八性相克，术法上会标「克制」或「受制」。炎克木霜、怕潮岩；潮克炎岩、怕木霆；岩克炎霆、怕潮木；木克潮岩、怕炎霜；霆克潮影、怕岩光；霜克木光、怕炎；影克光、怕霆；光克霆影、怕霜。" },
+  { term: "术法", body: "战斗中先点「出招」，再点术签使出。每张有灵力次数。克制的那式会标「克制」。" },
   { term: "灵力", body: "这局还能使出该术法的次数，用完会竭力一击。" },
   { term: "镇物", body: "战后收契精怪的器具。成则入契录。" },
   { term: "机缘", body: "坊市三选一的加成，只在本局长征有效。" },
@@ -374,7 +501,7 @@ export const GLOSSARY: { term: string; body: string }[] = [
   { term: "契印", body: "开局三选一的本局信物，账号解锁后才会出现。" },
   { term: "短征", body: "二十波短途。必须带一枚契印，打完第二十波即结束。" },
   { term: "魂契", body: "精怪自带的特性，影响输出或承伤。" },
-  { term: "囊", body: "战斗中喝丹药给当前精怪回血。" },
-  { term: "走", body: "从野遇逃离。行者战不能走。" },
+  { term: "囊", body: "战斗中点「用药」给当前精怪回血。" },
+  { term: "走", body: "点「离开」从野遇逃离。行者战不能走。" },
   { term: "队伍", body: "换一只未倒下的精怪上场。" },
 ];

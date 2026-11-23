@@ -13,6 +13,7 @@ describe("B5b starter detail copy", () => {
     const line = model.lines.find((l) => l.startsWith("属")) ?? "";
     expect(line).not.toMatch(/[a-z]/);
     expect(line).toContain("炎");
+    expect(model.lines.join(" ")).toContain("克木、霜");
   });
 });
 

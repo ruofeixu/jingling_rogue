@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { selectBattleOverlays } from "@jingling/core";
-import { OVERLAY_ACTIONS, buildOverlayModel, type OverlayKind } from "./overlays.ts";
+import { OVERLAY_ACTIONS, buildOverlayModel, preferOverlayId, type OverlayKind } from "./overlays.ts";
 
 const source = {
   active: {
@@ -39,6 +39,26 @@ const empty = selectBattleOverlays({
 });
 
 describe("battle overlay selector", () => {
+  it("carries the catalog affinity id on real arts", () => {
+    const live = selectBattleOverlays({
+      ...source,
+      active: { ...source.active, artIds: ["cinder_claw"], focusLeft: { cinder_claw: 2 } },
+    });
+    expect(live.arts[0]?.affinity).toBe("flame");
+    expect(live.arts[0]?.detail).toContain("炎");
+  });
+
+  it("says 克制 when the art beats every living foe", () => {
+    const live = selectBattleOverlays({
+      ...source,
+      active: { ...source.active, artIds: ["cinder_claw"], focusLeft: { cinder_claw: 2 } },
+      foes: [{ ...source.foes[0]!, hp: 12, affinities: ["wood"] }],
+    });
+
+    expect(live.arts[0]?.detail).toContain("克制");
+    expect(live.targets[0]?.detail.startsWith("木 ")).toBe(true);
+  });
+
   it("marks an exhausted art as locked", () => {
     const a2 = view.arts.find((row) => row.id === "a2");
 
@@ -48,6 +68,14 @@ describe("battle overlay selector", () => {
   it("excludes the active fighter from switch targets and locks the fainted one", () => {
     expect(view.switchTargets.map((r) => r.id)).toEqual(["p1", "p2"]);
     expect(view.switchTargets.find((r) => r.id === "p1")?.lockedReason).toMatch(/倒下/);
+  });
+
+  it("locks the fighter already on the field so 换上 means a real switch", () => {
+    expect(view.party.find((row) => row.id === "p0")?.lockedReason).toBe("正在上场");
+    expect(view.party.find((row) => row.id === "p2")?.lockedReason).toBeNull();
+    const model = buildOverlayModel({ kind: "party", state: "normal", view, selectedId: "p2" });
+    expect(model.primaryAction?.label).toBe("换上桃梗");
+    expect(model.primaryAction?.enabled).toBe(true);
   });
 
   it("locks a fainted foe as an illegal target", () => {
@@ -132,5 +160,26 @@ describe("battle overlay models", () => {
   it("rejects an unknown overlay kind", () => {
     // @ts-expect-error 运行时守卫必须存在
     expect(() => buildOverlayModel({ kind: "nope", state: "normal", view })).toThrow(/overlay/);
+  });
+
+  it("names the confirm button after the selected art", () => {
+    const model = buildOverlayModel({ kind: "arts", state: "normal", view, selectedId: "a1" });
+    expect(model.primaryAction?.label).toBe("使出a1");
+    expect(model.primaryAction?.enabled).toBe(true);
+  });
+
+  it("prefers a super-effective art when the list opens", () => {
+    expect(
+      preferOverlayId([
+        { id: "weak", detail: "炎 受制 余 2", lockedReason: null },
+        { id: "strong", detail: "炎 克制 余 2", lockedReason: null },
+      ]),
+    ).toBe("strong");
+    expect(
+      preferOverlayId([
+        { id: "spent", detail: "余 0", lockedReason: "用尽" },
+        { id: "open", detail: "余 2", lockedReason: null },
+      ]),
+    ).toBe("open");
   });
 });

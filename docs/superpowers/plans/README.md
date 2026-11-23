@@ -17,12 +17,13 @@
 | `2026-10-30-I1-ink-spec.md` | 已完成 |
 | `2026-10-31-B3-click-through.md` | 已完成（2026-11-22 预览点通短征，截图在 `docs/ui/baselines/evidence/2026-11-22/`） |
 | `2026-10-31-B4-save.md` | 已完成（2026-11-22 预览 + 微信/抖音开发者工具存档往返） |
-| `2026-10-31-I2a-ink-tokens.md` | 差收尾 |
+| `2026-10-31-I2a-ink-tokens.md` | 已完成（2026-11-22 看图） |
 | `2026-11-01-B5b-ui-polish.md` | 已完成 |
-| `2026-11-01-B5c-style-unify.md` | 未开始（18 项） |
-| `2026-11-01-I2b-ink-art.md` | 差收尾 |
+| `2026-11-01-B5c-style-unify.md` | 已完成（2026-11-22：竖屏+横屏+`pnpm check:app-tsc`） |
+| `2026-11-01-I2b-ink-art.md` | 已完成（2026-11-22 看图） |
 | `2026-11-01-I3-ink-portraits.md` | 已完成 |
-| `2026-11-10-B5d-ink-motion.md` | 未开始（15 项） |
+| `2026-11-10-B5d-ink-motion.md` | 代码+截帧已看；实机帧率并入 B6 |
+| `2026-11-22-B6-beta-acceptance.md` | 进行中（Task 1–6 已过；真机帧率与独立复核未过） |
 
 ## archive/（已完成，留作记录）
 

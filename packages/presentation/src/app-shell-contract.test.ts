@@ -139,4 +139,27 @@ describe("AppShell contract", () => {
     // 标题页和选宠页仍用大厅背景。
     expect(line).not.toContain("\"title\"");
   });
+
+  it("reads the engine safe-area rect instead of a non-existent screen.safeArea.top (B5c)", () => {
+    // Cocos 3.8 的 API 是 sys.getSafeAreaRect()（设计像素 Rect）。screen.safeArea.top 不存在，读到的永远是 0，刘海会裁掉选宠标题。
+    const src = shellSource();
+    const body = src.slice(src.indexOf("private readSafeArea("), src.indexOf("private readSafeArea(") + 800);
+    expect(body).toContain("getSafeAreaRect");
+    expect(body).not.toMatch(/screen.*safeArea/);
+  });
+
+  it("offsets the page host to the safe content center so titles clear the notch (B5c)", () => {
+    const src = shellSource();
+    expect(src).toContain("contentCenterOffset");
+  });
+
+  it("does not call summary empty just because deltas are missing (B5c)", () => {
+    // 截图里货摊选项还在，文案却写「这一轮没有变化」：空态只看了 deltas，没看 offers/shop。
+    const src = shellSource();
+    const items = src.slice(src.indexOf("const PROGRESS_ITEMS"), src.indexOf("const EMPTY_OVERLAYS"));
+    expect(items).toMatch(/summary:\s*\(v\)\s*=>[\s\S]*v\.shop/);
+    const mount = src.slice(src.indexOf("const rows = PROGRESS_ITEMS"), src.indexOf("this.progressScreen.mount"));
+    expect(mount).not.toContain("view.deltas.length === 0");
+    expect(mount).toContain("rows.length === 0");
+  });
 });

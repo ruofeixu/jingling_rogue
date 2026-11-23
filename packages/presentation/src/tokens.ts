@@ -75,7 +75,30 @@ export const INK_FX = Object.freeze({
   splashSeconds: 0.8,
   /** 溅墨最浓时的不透明度。 */
   splashAlpha: 0.88,
+  /** 按钮点击墨点边长。比受击溅墨小一圈，不盖住整颗按钮。 */
+  dotSize: 56,
+  /** 点击墨点全长（秒）。落在手感规格 0.15–0.45。 */
+  dotSeconds: 0.32,
+  /** 点击墨点最浓时的不透明度，比受击溅墨淡。 */
+  dotAlpha: 0.55,
+  /** 掉血后血条空出来的那段墨痕全长（秒）。 */
+  trailSeconds: 0.36,
+  /** 墨痕最浓时的不透明度，比受击溅墨淡。 */
+  trailAlpha: 0.5,
+  /** 同时活着的溅墨节点上限（受击、起手、按钮墨点共用）。 */
+  maxLive: 3,
 });
+
+/** 技能起手墨色：火=朱砂、水=淡墨，其余浓墨。只返回 COLOR 里的令牌。 */
+export function inkToneForAffinity(affinity: string): Rgb {
+  if (affinity === "flame") {
+    return COLOR.accent;
+  }
+  if (affinity === "tide") {
+    return COLOR.muted;
+  }
+  return COLOR.ink;
+}
 
 /** 血条色。不进 COLOR：COLOR 与 core THEME 一一对应。水墨版：松烟绿 / 赭红 / 深朱，对血槽都 ≥3:1。 */
 export const HP_COLOR = Object.freeze({

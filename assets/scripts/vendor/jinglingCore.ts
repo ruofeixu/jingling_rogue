@@ -10636,353 +10636,6 @@ function trySeal(opts) {
   return { chance, caught: opts.rng.float() < chance };
 }
 
-// src/combat/party-battle.ts
-function startPartyBattle(opts) {
-  if (opts.partyIds.length === 0 || opts.partyIds.length > 6) {
-    throw new Error("party must have 1 to 6 spirits");
-  }
-  const rng = new RngStream(opts.seed);
-  const director = new FlowDirector();
-  const emit = opts.onEvent ?? (() => void 0);
-  const partyLevel = opts.partyLevel ?? opts.level;
-  const party = opts.partyIds.map(
-    (id, index) => makeSpirit({
-      id,
-      side: "player",
-      level: opts.partyLevels?.[index] ?? partyLevel,
-      instanceId: `player-${index}-${id}`,
-      hpOverride: index === 0 ? opts.playerHpOverride : void 0,
-      defOverride: index === 0 ? opts.playerDefOverride : void 0,
-      hiddenPact: hiddenPactOn({
-        boonIds: opts.hiddenPact ? [HIDDEN_PACT_BOON] : [],
-        secondPact: opts.secondPact,
-        spiritId: id
-      })
-    })
-  );
-  const bonus = opts.statBonus ?? { atk: 0, def: 0, spd: 0, hp: 0 };
-  for (const [index, unit] of party.entries()) {
-    unit.atk += bonus.atk;
-    unit.def += bonus.def;
-    unit.spd += bonus.spd;
-    unit.maxHp += bonus.hp;
-    unit.hp += bonus.hp;
-    if (opts.hpRatios) {
-      const ratio = Math.min(1, Math.max(0, opts.hpRatios[index] ?? 1));
-      unit.hp = Math.round(unit.maxHp * ratio);
-    }
-  }
-  const startIndex = Math.max(0, party.findIndex((unit) => !isFainted(unit)));
-  const foeIds = opts.foeIds ?? [opts.foeId];
-  const foes = foeIds.map(
-    (id, index) => makeSpirit({
-      id,
-      side: "foe",
-      level: opts.level,
-      instanceId: `foe-${index}-${id}`,
-      atkOverride: opts.foeAtkOverride,
-      hpOverride: index === 0 ? opts.foeHpOverride : void 0
-    })
-  );
-  const foe = foes[0];
-  let pendingArt = null;
-  const battle = {
-    kind: opts.kind,
-    party,
-    foe,
-    foes,
-    boss: opts.legend || (opts.shields ?? 0) > 0 ? createBoss(opts.shields ?? 0) : null,
-    activeIndex: startIndex,
-    potions: opts.potions ?? 0,
-    seals: opts.seals ?? [0, 0, 0, 0, 0],
-    formKeys: opts.formKeys ?? [],
-    field: emptyField(),
-    waitingFor: null,
-    result: null,
-    caught: false,
-    get active() {
-      return battle.party[battle.activeIndex];
-    },
-    choose(command) {
-      if (battle.waitingFor === "over") {
-        throw new Error("battle is over");
-      }
-      if (battle.waitingFor === "switch") {
-        if (command.type !== "switch") {
-          throw new Error("must switch");
-        }
-        assertSwitch(command.partyIndex);
-        battle.waitingFor = null;
-        director.push({
-          name: "ForcedSwitch",
-          run: () => applySwitch(command.partyIndex, false)
-        });
-        director.drain();
-        faintCheck();
-        if (!battle.result && battle.waitingFor !== "switch") {
-          director.push({
-            name: "CommandPick",
-            run: commandPick
-          });
-          director.drain();
-        }
-        return;
-      }
-      if (battle.waitingFor === "target") {
-        if (command.type !== "target" || !pendingArt) {
-          throw new Error("must pick a target");
-        }
-        const artId = pendingArt;
-        pendingArt = null;
-        battle.waitingFor = null;
-        finishTurn({ type: "art", artId, targetId: command.targetId });
-        return;
-      }
-      if (battle.waitingFor !== "command") {
-        throw new Error("not waiting for command");
-      }
-      if (command.type === "run" && battle.kind === "trainer") {
-        throw new Error("cannot run from a trainer");
-      }
-      if (command.type === "seal") {
-        if (battle.kind !== "wild" || !opts.catchable) {
-          throw new Error("cannot seal this encounter");
-        }
-        const count = battle.seals[command.tier] ?? 0;
-        if (count <= 0) {
-          throw new Error("no seal");
-        }
-      }
-      if (command.type === "bag" && battle.potions <= 0) {
-        throw new Error("bag empty");
-      }
-      if (command.type === "form" && !battle.formKeys.includes(command.form)) {
-        throw new Error("form locked");
-      }
-      if (command.type === "switch") {
-        assertSwitch(command.partyIndex);
-      }
-      if (command.type === "art" && livingFoes().length > 1 && !command.targetId) {
-        pendingArt = command.artId;
-        battle.waitingFor = "target";
-        emit({ type: "awaitTarget" });
-        return;
-      }
-      battle.waitingFor = null;
-      finishTurn(command);
-    }
-  };
-  function finishTurn(command) {
-    director.push({
-      name: "CommandResolve",
-      run: () => resolveCommand(command)
-    });
-    director.push({
-      name: "FaintCheck",
-      run: faintCheck
-    });
-    director.drain();
-    if (!battle.result && battle.waitingFor !== "switch") {
-      for (const unit of fielded()) {
-        tickAilments(unit);
-        tickCharms(unit);
-        tickForm(unit);
-        clearGuard(unit);
-      }
-      faintCheck();
-    }
-    if (!battle.result && battle.waitingFor !== "switch") {
-      director.push({
-        name: "CommandPick",
-        run: commandPick
-      });
-      director.drain();
-    }
-  }
-  function commandPick() {
-    battle.waitingFor = "command";
-    emit({ type: "awaitCommand", actorId: battle.active.instanceId });
-  }
-  function applyArt2(user, target, artId) {
-    const affinity = artId === STRUGGLE_ID ? user.affinities[0] : getArt(artId).affinity;
-    applyArt(user, target, artId, rng, emit, {
-      field: battle.field,
-      affinityClamp: opts.affinityClamp,
-      powerMul: affinity ? opts.artMul?.(user, affinity) ?? 1 : 1
-    });
-  }
-  function assertSwitch(partyIndex) {
-    if (partyIndex === battle.activeIndex) {
-      throw new Error("already active");
-    }
-    const next = battle.party[partyIndex];
-    if (!next || isFainted(next)) {
-      throw new Error("cannot switch to that spirit");
-    }
-  }
-  function applySwitch(partyIndex, foeActs) {
-    const next = battle.party[partyIndex];
-    battle.activeIndex = partyIndex;
-    emit({ type: "switchIn", actorId: next.instanceId });
-    applyHazards(next, next.side, battle.field);
-    applyPactSwitch(next);
-    if (foeActs) {
-      foeTurn();
-    }
-  }
-  function livingFoes() {
-    return battle.foes.filter((unit) => !isFainted(unit));
-  }
-  function fielded() {
-    const ally = battle.foes.length > 1 ? battle.party[1] : void 0;
-    const units = [battle.active];
-    if (ally && ally !== battle.active) {
-      units.push(ally);
-    }
-    units.push(...battle.foes);
-    return units;
-  }
-  function foeTurn() {
-    for (const unit of livingFoes()) {
-      if (!isFainted(battle.active)) {
-        applyArt2(unit, battle.active, pickTrainerArt(unit, battle.active));
-      }
-    }
-  }
-  function resolveCommand(command) {
-    if (command.type === "run") {
-      battle.result = "fled";
-      battle.waitingFor = "over";
-      emit({ type: "fled" });
-      emit({ type: "runOver", result: "fled" });
-      return;
-    }
-    if (command.type === "seal") {
-      battle.seals[command.tier] -= 1;
-      const mul = SEAL_TIERS[command.tier]?.mul ?? SEAL_TIERS[0].mul;
-      const hpRatio = battle.foe.maxHp <= 0 ? 1 : battle.foe.hp / battle.foe.maxHp;
-      const result = trySeal({
-        hpRatio,
-        sealMul: mul,
-        catchRate: speciesCatchRate(getSpirit(battle.foe.id)),
-        catchBoon: opts.catchBoon ?? 0,
-        rng
-      });
-      emit({
-        type: "sealTried",
-        name: battle.foe.name,
-        caught: result.caught,
-        chance: result.chance
-      });
-      if (result.caught) {
-        battle.caught = true;
-        battle.result = "win";
-        battle.waitingFor = "over";
-        emit({ type: "runOver", result: "win" });
-        return;
-      }
-      foeTurn();
-      return;
-    }
-    if (command.type === "switch") {
-      applySwitch(command.partyIndex, true);
-      return;
-    }
-    if (command.type === "bag") {
-      battle.potions -= 1;
-      const heal = Math.max(20, Math.floor(battle.active.maxHp * 0.1));
-      battle.active.hp = Math.min(battle.active.maxHp, battle.active.hp + heal);
-      emit({
-        type: "hpChange",
-        targetId: battle.active.instanceId,
-        hp: battle.active.hp,
-        maxHp: battle.active.maxHp
-      });
-      foeTurn();
-      return;
-    }
-    if (command.type === "form") {
-      enterForm(battle.active, command.form, command.affinity);
-      foeTurn();
-      return;
-    }
-    if (command.type === "target") {
-      return;
-    }
-    const player = battle.active;
-    const artId = artToUse(player, command.artId);
-    const target = pickTarget(battle.foes, command.targetId);
-    for (const unit of speedOrder(fielded())) {
-      if (isFainted(player) || livingFoes().length === 0) {
-        return;
-      }
-      if (unit === player) {
-        applyArt2(player, target, artId);
-        continue;
-      }
-      if (unit.side === "player") {
-        const foe2 = pickTarget(battle.foes);
-        applyArt2(unit, foe2, pickTrainerArt(unit, foe2));
-        continue;
-      }
-      if (!isFainted(unit) && !isFainted(player)) {
-        applyArt2(unit, player, pickTrainerArt(unit, player));
-      }
-    }
-  }
-  function hasBench() {
-    return battle.party.some((spirit, index) => index !== battle.activeIndex && !isFainted(spirit));
-  }
-  function faintCheck() {
-    if (battle.result) {
-      return;
-    }
-    const down = battle.foes.filter((unit) => isFainted(unit));
-    for (const unit of down) {
-      if (unit === battle.foe && battle.boss) {
-        emit({ type: "faint", targetId: unit.instanceId });
-        const absorbed = absorbFaint(battle.boss, battle.foe);
-        if (absorbed !== "down") {
-          if (battle.boss.dual && battle.foes.length < 2) {
-            battle.foes.push(secondTarget(battle.foe));
-          }
-          return;
-        }
-      }
-    }
-    if (livingFoes().length === 0) {
-      emit({ type: "faint", targetId: battle.foe.instanceId });
-      battle.result = "win";
-      battle.waitingFor = "over";
-      emit({ type: "runOver", result: "win" });
-      return;
-    }
-    if (isFainted(battle.active)) {
-      emit({ type: "faint", targetId: battle.active.instanceId });
-      if (hasBench()) {
-        battle.waitingFor = "switch";
-        emit({ type: "awaitSwitch" });
-        return;
-      }
-      battle.result = "lose";
-      battle.waitingFor = "over";
-      emit({ type: "runOver", result: "lose" });
-    }
-  }
-  director.push({
-    name: "EncounterStart",
-    run: () => {
-      emit({ type: "encounterStart", playerId: battle.active.id, foeId: battle.foe.id });
-    }
-  });
-  director.push({
-    name: "CommandPick",
-    run: commandPick
-  });
-  director.drain();
-  return battle;
-}
-
 // src/tables/realm-graph.json
 var realm_graph_default = {
   town_ruins: {
@@ -11244,10 +10897,10 @@ function foeEncounterLevel(wave) {
 }
 function earlyAffinityClamp(wave) {
   if (wave <= 10) {
-    return { min: 0.9, max: 1.1 };
+    return { min: 0.75, max: 1.5 };
   }
   if (wave <= 20) {
-    return { min: 0.8, max: 1.25 };
+    return { min: 0.6, max: 1.75 };
   }
   return void 0;
 }
@@ -11907,6 +11560,33 @@ function artPowerMul(run, user, affinity) {
   }
   return mul;
 }
+var BATTLE_BAG_IDS = ["ether_dew", "cleanse_talisman", "focus_up", "focus_full"];
+function battleBagCount(bag) {
+  return BATTLE_BAG_IDS.reduce((sum, id) => sum + (bag?.[id] ?? 0), 0);
+}
+function applyBattleBagEffect(unit, itemId) {
+  if (itemId === "cleanse_talisman") {
+    unit.ailment = null;
+    return true;
+  }
+  if (itemId !== "ether_dew" && itemId !== "focus_up" && itemId !== "focus_full") {
+    return false;
+  }
+  for (const artId of unit.artIds) {
+    const max = getArt(artId).focus;
+    const have = unit.focusLeft[artId] ?? 0;
+    if (itemId === "ether_dew") {
+      unit.focusLeft[artId] = Math.min(max, have + 10);
+    }
+    if (itemId === "focus_up") {
+      unit.focusLeft[artId] = Math.min(max, have + 5);
+    }
+    if (itemId === "focus_full") {
+      unit.focusLeft[artId] = max;
+    }
+  }
+  return true;
+}
 function evolveNeed(id) {
   const row = getSpirit(id);
   if (!row.evolveTo) {
@@ -12052,6 +11732,358 @@ function recordCatch(run, spiritId, prev) {
     unlockedStarters.unshift(run.starterId);
   }
   return { ...base, revision: base.revision, codex, seenIds, unlockedStarters };
+}
+
+// src/combat/party-battle.ts
+function startPartyBattle(opts) {
+  if (opts.partyIds.length === 0 || opts.partyIds.length > 6) {
+    throw new Error("party must have 1 to 6 spirits");
+  }
+  const rng = new RngStream(opts.seed);
+  const director = new FlowDirector();
+  const emit = opts.onEvent ?? (() => void 0);
+  const partyLevel = opts.partyLevel ?? opts.level;
+  const party = opts.partyIds.map(
+    (id, index) => makeSpirit({
+      id,
+      side: "player",
+      level: opts.partyLevels?.[index] ?? partyLevel,
+      instanceId: `player-${index}-${id}`,
+      hpOverride: index === 0 ? opts.playerHpOverride : void 0,
+      defOverride: index === 0 ? opts.playerDefOverride : void 0,
+      hiddenPact: hiddenPactOn({
+        boonIds: opts.hiddenPact ? [HIDDEN_PACT_BOON] : [],
+        secondPact: opts.secondPact,
+        spiritId: id
+      })
+    })
+  );
+  const bonus = opts.statBonus ?? { atk: 0, def: 0, spd: 0, hp: 0 };
+  for (const [index, unit] of party.entries()) {
+    unit.atk += bonus.atk;
+    unit.def += bonus.def;
+    unit.spd += bonus.spd;
+    unit.maxHp += bonus.hp;
+    unit.hp += bonus.hp;
+    if (opts.hpRatios) {
+      const ratio = Math.min(1, Math.max(0, opts.hpRatios[index] ?? 1));
+      unit.hp = Math.round(unit.maxHp * ratio);
+    }
+  }
+  const startIndex = Math.max(0, party.findIndex((unit) => !isFainted(unit)));
+  const foeIds = opts.foeIds ?? [opts.foeId];
+  const foes = foeIds.map(
+    (id, index) => makeSpirit({
+      id,
+      side: "foe",
+      level: opts.level,
+      instanceId: `foe-${index}-${id}`,
+      atkOverride: opts.foeAtkOverride,
+      hpOverride: index === 0 ? opts.foeHpOverride : void 0
+    })
+  );
+  const foe = foes[0];
+  let pendingArt = null;
+  const battle = {
+    kind: opts.kind,
+    party,
+    foe,
+    foes,
+    boss: opts.legend || (opts.shields ?? 0) > 0 ? createBoss(opts.shields ?? 0) : null,
+    activeIndex: startIndex,
+    potions: opts.potions ?? 0,
+    seals: opts.seals ?? [0, 0, 0, 0, 0],
+    formKeys: opts.formKeys ?? [],
+    field: emptyField(),
+    waitingFor: null,
+    result: null,
+    caught: false,
+    get active() {
+      return battle.party[battle.activeIndex];
+    },
+    choose(command) {
+      if (battle.waitingFor === "over") {
+        throw new Error("battle is over");
+      }
+      if (battle.waitingFor === "switch") {
+        if (command.type !== "switch") {
+          throw new Error("must switch");
+        }
+        assertSwitch(command.partyIndex);
+        battle.waitingFor = null;
+        director.push({
+          name: "ForcedSwitch",
+          run: () => applySwitch(command.partyIndex, false)
+        });
+        director.drain();
+        faintCheck();
+        if (!battle.result && battle.waitingFor !== "switch") {
+          director.push({
+            name: "CommandPick",
+            run: commandPick
+          });
+          director.drain();
+        }
+        return;
+      }
+      if (battle.waitingFor === "target") {
+        if (command.type !== "target" || !pendingArt) {
+          throw new Error("must pick a target");
+        }
+        const artId = pendingArt;
+        pendingArt = null;
+        battle.waitingFor = null;
+        finishTurn({ type: "art", artId, targetId: command.targetId });
+        return;
+      }
+      if (battle.waitingFor !== "command") {
+        throw new Error("not waiting for command");
+      }
+      if (command.type === "run" && battle.kind === "trainer") {
+        throw new Error("cannot run from a trainer");
+      }
+      if (command.type === "seal") {
+        if (battle.kind !== "wild" || !opts.catchable) {
+          throw new Error("cannot seal this encounter");
+        }
+        const count = battle.seals[command.tier] ?? 0;
+        if (count <= 0) {
+          throw new Error("no seal");
+        }
+      }
+      if (command.type === "bag" && (command.itemId ?? "potion") === "potion" && battle.potions <= 0) {
+        throw new Error("bag empty");
+      }
+      if (command.type === "form" && !battle.formKeys.includes(command.form)) {
+        throw new Error("form locked");
+      }
+      if (command.type === "switch") {
+        assertSwitch(command.partyIndex);
+      }
+      if (command.type === "art" && livingFoes().length > 1 && !command.targetId) {
+        pendingArt = command.artId;
+        battle.waitingFor = "target";
+        emit({ type: "awaitTarget" });
+        return;
+      }
+      battle.waitingFor = null;
+      finishTurn(command);
+    }
+  };
+  function finishTurn(command) {
+    director.push({
+      name: "CommandResolve",
+      run: () => resolveCommand(command)
+    });
+    director.push({
+      name: "FaintCheck",
+      run: faintCheck
+    });
+    director.drain();
+    if (!battle.result && battle.waitingFor !== "switch") {
+      for (const unit of fielded()) {
+        tickAilments(unit);
+        tickCharms(unit);
+        tickForm(unit);
+        clearGuard(unit);
+      }
+      faintCheck();
+    }
+    if (!battle.result && battle.waitingFor !== "switch") {
+      director.push({
+        name: "CommandPick",
+        run: commandPick
+      });
+      director.drain();
+    }
+  }
+  function commandPick() {
+    battle.waitingFor = "command";
+    emit({ type: "awaitCommand", actorId: battle.active.instanceId });
+  }
+  function applyArt2(user, target, artId) {
+    const affinity = artId === STRUGGLE_ID ? user.affinities[0] : getArt(artId).affinity;
+    applyArt(user, target, artId, rng, emit, {
+      field: battle.field,
+      affinityClamp: opts.affinityClamp,
+      powerMul: affinity ? opts.artMul?.(user, affinity) ?? 1 : 1
+    });
+  }
+  function assertSwitch(partyIndex) {
+    if (partyIndex === battle.activeIndex) {
+      throw new Error("already active");
+    }
+    const next = battle.party[partyIndex];
+    if (!next || isFainted(next)) {
+      throw new Error("cannot switch to that spirit");
+    }
+  }
+  function applySwitch(partyIndex, foeActs) {
+    const next = battle.party[partyIndex];
+    battle.activeIndex = partyIndex;
+    emit({ type: "switchIn", actorId: next.instanceId });
+    applyHazards(next, next.side, battle.field);
+    applyPactSwitch(next);
+    if (foeActs) {
+      foeTurn();
+    }
+  }
+  function livingFoes() {
+    return battle.foes.filter((unit) => !isFainted(unit));
+  }
+  function fielded() {
+    const ally = battle.foes.length > 1 ? battle.party[1] : void 0;
+    const units = [battle.active];
+    if (ally && ally !== battle.active) {
+      units.push(ally);
+    }
+    units.push(...battle.foes);
+    return units;
+  }
+  function foeTurn() {
+    for (const unit of livingFoes()) {
+      if (!isFainted(battle.active)) {
+        applyArt2(unit, battle.active, pickTrainerArt(unit, battle.active));
+      }
+    }
+  }
+  function resolveCommand(command) {
+    if (command.type === "run") {
+      battle.result = "fled";
+      battle.waitingFor = "over";
+      emit({ type: "fled" });
+      emit({ type: "runOver", result: "fled" });
+      return;
+    }
+    if (command.type === "seal") {
+      battle.seals[command.tier] -= 1;
+      const mul = SEAL_TIERS[command.tier]?.mul ?? SEAL_TIERS[0].mul;
+      const hpRatio = battle.foe.maxHp <= 0 ? 1 : battle.foe.hp / battle.foe.maxHp;
+      const result = trySeal({
+        hpRatio,
+        sealMul: mul,
+        catchRate: speciesCatchRate(getSpirit(battle.foe.id)),
+        catchBoon: opts.catchBoon ?? 0,
+        rng
+      });
+      emit({
+        type: "sealTried",
+        name: battle.foe.name,
+        caught: result.caught,
+        chance: result.chance
+      });
+      if (result.caught) {
+        battle.caught = true;
+        battle.result = "win";
+        battle.waitingFor = "over";
+        emit({ type: "runOver", result: "win" });
+        return;
+      }
+      foeTurn();
+      return;
+    }
+    if (command.type === "switch") {
+      applySwitch(command.partyIndex, true);
+      return;
+    }
+    if (command.type === "bag") {
+      if (command.itemId && command.itemId !== "potion") {
+        applyBattleBagEffect(battle.active, command.itemId);
+        foeTurn();
+        return;
+      }
+      battle.potions -= 1;
+      const heal = Math.max(20, Math.floor(battle.active.maxHp * 0.1));
+      battle.active.hp = Math.min(battle.active.maxHp, battle.active.hp + heal);
+      emit({
+        type: "hpChange",
+        targetId: battle.active.instanceId,
+        hp: battle.active.hp,
+        maxHp: battle.active.maxHp
+      });
+      foeTurn();
+      return;
+    }
+    if (command.type === "form") {
+      enterForm(battle.active, command.form, command.affinity);
+      foeTurn();
+      return;
+    }
+    if (command.type === "target") {
+      return;
+    }
+    const player = battle.active;
+    const artId = artToUse(player, command.artId);
+    const target = pickTarget(battle.foes, command.targetId);
+    for (const unit of speedOrder(fielded())) {
+      if (isFainted(player) || livingFoes().length === 0) {
+        return;
+      }
+      if (unit === player) {
+        applyArt2(player, target, artId);
+        continue;
+      }
+      if (unit.side === "player") {
+        const foe2 = pickTarget(battle.foes);
+        applyArt2(unit, foe2, pickTrainerArt(unit, foe2));
+        continue;
+      }
+      if (!isFainted(unit) && !isFainted(player)) {
+        applyArt2(unit, player, pickTrainerArt(unit, player));
+      }
+    }
+  }
+  function hasBench() {
+    return battle.party.some((spirit, index) => index !== battle.activeIndex && !isFainted(spirit));
+  }
+  function faintCheck() {
+    if (battle.result) {
+      return;
+    }
+    const down = battle.foes.filter((unit) => isFainted(unit));
+    for (const unit of down) {
+      if (unit === battle.foe && battle.boss) {
+        emit({ type: "faint", targetId: unit.instanceId });
+        const absorbed = absorbFaint(battle.boss, battle.foe);
+        if (absorbed !== "down") {
+          if (battle.boss.dual && battle.foes.length < 2) {
+            battle.foes.push(secondTarget(battle.foe));
+          }
+          return;
+        }
+      }
+    }
+    if (livingFoes().length === 0) {
+      emit({ type: "faint", targetId: battle.foe.instanceId });
+      battle.result = "win";
+      battle.waitingFor = "over";
+      emit({ type: "runOver", result: "win" });
+      return;
+    }
+    if (isFainted(battle.active)) {
+      emit({ type: "faint", targetId: battle.active.instanceId });
+      if (hasBench()) {
+        battle.waitingFor = "switch";
+        emit({ type: "awaitSwitch" });
+        return;
+      }
+      battle.result = "lose";
+      battle.waitingFor = "over";
+      emit({ type: "runOver", result: "lose" });
+    }
+  }
+  director.push({
+    name: "EncounterStart",
+    run: () => {
+      emit({ type: "encounterStart", playerId: battle.active.id, foeId: battle.foe.id });
+    }
+  });
+  director.push({
+    name: "CommandPick",
+    run: commandPick
+  });
+  director.drain();
+  return battle;
 }
 
 // src/tables/eggs.json
@@ -13884,6 +13916,12 @@ var ClassicSlice = class _ClassicSlice {
   skipCatch() {
     this.openBoon();
   }
+  /** 野战离开：不给钱、不给机缘，遭遇还停在这一波。 */
+  noteFlee() {
+    this.phase = "battle";
+    this.boonChoices = [];
+    this.shop = null;
+  }
   resolveCatch(caught) {
     const foeId = this.encounter?.foeId;
     if (caught && foeId) {
@@ -13898,12 +13936,13 @@ var ClassicSlice = class _ClassicSlice {
     }
     this.openBoon();
   }
-  attemptCatch(hpRatio = 0) {
+  attemptCatch(hpRatio = 0, tier = 1) {
     const rng = new RngStream(this.run.seed).child(2e3 + this.run.wave);
     const foeId = this.encounter?.foeId;
+    const seal = SEAL_TIERS[tier] ?? SEAL_TIERS[0];
     const result = trySeal({
       hpRatio,
-      sealMul: SEAL_TIERS[1].mul,
+      sealMul: seal.mul,
       catchRate: foeId ? speciesCatchRate(getSpirit(foeId)) : 255,
       catchBoon: catchModifier(this.run),
       rng
@@ -14746,6 +14785,95 @@ function formatMiss(waitingFor) {
 function formatSpentArt(name) {
   return `${name} \u7075\u529B\u5DF2\u5C3D\u3002\u6362\u4E00\u5F20\uFF0C\u6216\u70B9\u300C\u672F\u300D\u7AED\u529B\u4E00\u51FB\u3002`;
 }
+function formatMatchWord(mod) {
+  if (mod >= 2) {
+    return "\u514B\u5236";
+  }
+  if (mod > 0 && mod < 1) {
+    return "\u53D7\u5236";
+  }
+  return "\u5E73\u5E38";
+}
+var AFFINITY_BY_CN = {
+  \u708E: "flame",
+  \u6F6E: "tide",
+  \u5CA9: "stone",
+  \u6728: "wood",
+  \u9706: "bolt",
+  \u971C: "frost",
+  \u5F71: "shade",
+  \u5149: "light"
+};
+function resolveAffinity(nameOrId) {
+  if (nameOrId in AFFINITY_CN) {
+    return nameOrId;
+  }
+  return AFFINITY_BY_CN[nameOrId] ?? null;
+}
+function formatAffinityRule(namesOrIds) {
+  const ids = namesOrIds.map(resolveAffinity).filter((id) => id !== null);
+  if (ids.length === 0) {
+    return "\u514B\u5236 \u2014";
+  }
+  const chart = loadTables().typeChart;
+  const strong = [];
+  const weak = [];
+  for (const id of ids) {
+    for (const defender of Object.keys(chart[id])) {
+      const mod = chart[id][defender];
+      const label = AFFINITY_CN[defender];
+      if (mod >= 2 && !strong.includes(label)) {
+        strong.push(label);
+      }
+      if (mod > 0 && mod < 1 && !weak.includes(label)) {
+        weak.push(label);
+      }
+    }
+  }
+  const parts = [];
+  if (strong.length > 0) {
+    parts.push(`\u514B${strong.join("\u3001")}`);
+  }
+  if (weak.length > 0) {
+    parts.push(`\u6015${weak.join("\u3001")}`);
+  }
+  return parts.join("\uFF0C") || "\u65E0\u660E\u663E\u514B\u5236";
+}
+function formatEncounterHint(opts) {
+  const aff = opts.foeAffinities.map((id) => AFFINITY_CN[id]).join("\xB7");
+  const who = aff ? `${opts.foeName}\u5C5E${aff}` : opts.foeName;
+  let best = null;
+  if (opts.foeAffinities.length > 0) {
+    const chart = loadTables().typeChart;
+    for (const art of opts.arts) {
+      const mod = affinityMod(art.affinity, [...opts.foeAffinities], chart);
+      if (!best || mod > best.mod) {
+        best = { name: art.name, mod };
+      }
+    }
+  }
+  if (best && best.mod >= 2) {
+    return `${opts.prefix}${who}\u3002\u300C${best.name}\u300D\u514B\u5236\uFF0C\u70B9\u5B83\u51FA\u62DB\u3002`;
+  }
+  if (best && best.mod < 1) {
+    return `${opts.prefix}${who}\u3002\u624B\u4E0A\u7684\u672F\u53D7\u5236\u3002`;
+  }
+  return `${opts.prefix}${who}\u3002\u70B9\u300C\u51FA\u62DB\u300D\u770B\u514B\u5236\u3002`;
+}
+function formatStrike(opts) {
+  const word = opts.foeAffinities.length > 0 ? formatMatchWord(affinityMod(opts.artAffinity, [...opts.foeAffinities], loadTables().typeChart)) : "";
+  const head = word && word !== "\u5E73\u5E38" ? `${opts.artName}${word}` : opts.artName;
+  const parts = [head];
+  if (opts.foeDown) {
+    parts.push(`${opts.foeName}\u5012\u4E0B\u4E86`);
+  } else if (opts.dealt > 0) {
+    parts.push(`${opts.foeName}\u6389${opts.dealt}`);
+  }
+  if (opts.taken > 0) {
+    parts.push(`\u4F60\u6389${opts.taken}`);
+  }
+  return `${parts.join("\uFF0C")}\u3002`;
+}
 function formatBattleNudge(opts) {
   const chart = loadTables().typeChart;
   const best = (arts) => Math.max(0, ...arts.map((art) => affinityMod(art, opts.foeAffinities, chart)));
@@ -14799,7 +14927,7 @@ var BOON_KIND_CN = {
 function boonKindLabel(kind) {
   return BOON_KIND_CN[kind] ?? "\u589E\u76CA";
 }
-function formatBoonHint(kind, value) {
+function formatBoonHint(kind, value, place = "shop") {
   if (kind === "atk") {
     return `\u672C\u5C40\u5168\u961F\u653B+${value}`;
   }
@@ -14822,7 +14950,19 @@ function formatBoonHint(kind, value) {
     return `\u7ECF\u9A8C+${Math.round(value * 100)}%`;
   }
   if (kind === "potion") {
-    return `\u56CA\u4E2D\u5C0F\u836F+1`;
+    return `\u7528\u836F\u6B21\u6570+1`;
+  }
+  if (kind === "ether") {
+    return place === "bag" ? "\u56DE\u590D\u7075\u529B" : "\u653E\u8FDB\u56CA\u4E2D\uFF0C\u7528\u836F\u53EF\u56DE\u590D\u7075\u529B";
+  }
+  if (kind === "ppUp") {
+    return place === "bag" ? "\u7565\u56DE\u7075\u529B" : "\u653E\u8FDB\u56CA\u4E2D\uFF0C\u7528\u836F\u53EF\u7565\u56DE\u7075\u529B";
+  }
+  if (kind === "ppMax") {
+    return place === "bag" ? "\u56DE\u6EE1\u7075\u529B" : "\u653E\u8FDB\u56CA\u4E2D\uFF0C\u7528\u836F\u53EF\u56DE\u6EE1\u7075\u529B";
+  }
+  if (kind === "cleanse") {
+    return place === "bag" ? "\u89E3\u9664\u5F02\u5E38" : "\u653E\u8FDB\u56CA\u4E2D\uFF0C\u7528\u836F\u53EF\u89E3\u9664\u5F02\u5E38";
   }
   if (kind === "map") {
     return `\u6253\u5F00\u5C71\u6CB3\u56FE\uFF0C\u53EF\u62E9\u5883\u57DF`;
@@ -14921,8 +15061,8 @@ function formatCodexLog(id) {
 var GLOSSARY = [
   { term: "\u7CBE\u602A", body: "\u9699\u4E2D\u7684\u751F\u7075\u3002\u5BF9\u6218\u3001\u6536\u5951\u3001\u7F16\u961F\u7684\u5BF9\u8C61\u3002" },
   { term: "\u5951\u5F55", body: "\u7CBE\u602A\u540D\u518C\u3002\u5927\u5385\u53EF\u7FFB\u5168\u90E8\uFF0C\u70B9\u5F00\u770B\u6570\u503C\u4E0E\u9B42\u5951\uFF1B\u6709\u7ACB\u7ED8\u7684\u770B\u7ACB\u7ED8\uFF0C\u65E0\u7ACB\u7ED8\u7684\u53EA\u770B\u526A\u5F71\u3002" },
-  { term: "\u7075\u6027", body: "\u708E\u6F6E\u5CA9\u6728\u9706\u971C\u5F71\u5149\u516B\u6027\u3002\u76F8\u514B\u4F1A\u6539\u53D8\u672F\u6CD5\u4F24\u5BB3\u3002" },
-  { term: "\u672F\u6CD5", body: "\u6218\u6597\u4E2D\u5148\u70B9\u300C\u672F\u300D\uFF0C\u518D\u70B9\u672F\u7B7E\u4F7F\u51FA\u3002\u6BCF\u5F20\u6709\u7075\u529B\u6B21\u6570\u3002" },
+  { term: "\u7075\u6027", body: "\u516B\u6027\u76F8\u514B\uFF0C\u672F\u6CD5\u4E0A\u4F1A\u6807\u300C\u514B\u5236\u300D\u6216\u300C\u53D7\u5236\u300D\u3002\u708E\u514B\u6728\u971C\u3001\u6015\u6F6E\u5CA9\uFF1B\u6F6E\u514B\u708E\u5CA9\u3001\u6015\u6728\u9706\uFF1B\u5CA9\u514B\u708E\u9706\u3001\u6015\u6F6E\u6728\uFF1B\u6728\u514B\u6F6E\u5CA9\u3001\u6015\u708E\u971C\uFF1B\u9706\u514B\u6F6E\u5F71\u3001\u6015\u5CA9\u5149\uFF1B\u971C\u514B\u6728\u5149\u3001\u6015\u708E\uFF1B\u5F71\u514B\u5149\u3001\u6015\u9706\uFF1B\u5149\u514B\u9706\u5F71\u3001\u6015\u971C\u3002" },
+  { term: "\u672F\u6CD5", body: "\u6218\u6597\u4E2D\u5148\u70B9\u300C\u51FA\u62DB\u300D\uFF0C\u518D\u70B9\u672F\u7B7E\u4F7F\u51FA\u3002\u6BCF\u5F20\u6709\u7075\u529B\u6B21\u6570\u3002\u514B\u5236\u7684\u90A3\u5F0F\u4F1A\u6807\u300C\u514B\u5236\u300D\u3002" },
   { term: "\u7075\u529B", body: "\u8FD9\u5C40\u8FD8\u80FD\u4F7F\u51FA\u8BE5\u672F\u6CD5\u7684\u6B21\u6570\uFF0C\u7528\u5B8C\u4F1A\u7AED\u529B\u4E00\u51FB\u3002" },
   { term: "\u9547\u7269", body: "\u6218\u540E\u6536\u5951\u7CBE\u602A\u7684\u5668\u5177\u3002\u6210\u5219\u5165\u5951\u5F55\u3002" },
   { term: "\u673A\u7F18", body: "\u574A\u5E02\u4E09\u9009\u4E00\u7684\u52A0\u6210\uFF0C\u53EA\u5728\u672C\u5C40\u957F\u5F81\u6709\u6548\u3002" },
@@ -14932,8 +15072,8 @@ var GLOSSARY = [
   { term: "\u5951\u5370", body: "\u5F00\u5C40\u4E09\u9009\u4E00\u7684\u672C\u5C40\u4FE1\u7269\uFF0C\u8D26\u53F7\u89E3\u9501\u540E\u624D\u4F1A\u51FA\u73B0\u3002" },
   { term: "\u77ED\u5F81", body: "\u4E8C\u5341\u6CE2\u77ED\u9014\u3002\u5FC5\u987B\u5E26\u4E00\u679A\u5951\u5370\uFF0C\u6253\u5B8C\u7B2C\u4E8C\u5341\u6CE2\u5373\u7ED3\u675F\u3002" },
   { term: "\u9B42\u5951", body: "\u7CBE\u602A\u81EA\u5E26\u7684\u7279\u6027\uFF0C\u5F71\u54CD\u8F93\u51FA\u6216\u627F\u4F24\u3002" },
-  { term: "\u56CA", body: "\u6218\u6597\u4E2D\u559D\u4E39\u836F\u7ED9\u5F53\u524D\u7CBE\u602A\u56DE\u8840\u3002" },
-  { term: "\u8D70", body: "\u4ECE\u91CE\u9047\u9003\u79BB\u3002\u884C\u8005\u6218\u4E0D\u80FD\u8D70\u3002" },
+  { term: "\u56CA", body: "\u6218\u6597\u4E2D\u70B9\u300C\u7528\u836F\u300D\u7ED9\u5F53\u524D\u7CBE\u602A\u56DE\u8840\u3002" },
+  { term: "\u8D70", body: "\u70B9\u300C\u79BB\u5F00\u300D\u4ECE\u91CE\u9047\u9003\u79BB\u3002\u884C\u8005\u6218\u4E0D\u80FD\u8D70\u3002" },
   { term: "\u961F\u4F0D", body: "\u6362\u4E00\u53EA\u672A\u5012\u4E0B\u7684\u7CBE\u602A\u4E0A\u573A\u3002" }
 ];
 
@@ -15218,7 +15358,7 @@ function applyBattleEnd(slice, battle) {
     return;
   }
   if (battle.result === "fled") {
-    slice.skipCatch();
+    slice.noteFlee();
     return;
   }
   slice.noteLoss();
@@ -16109,8 +16249,8 @@ var PreviewApp = class {
       return;
     }
     battle.choose({ type: "run" });
-    this.log = "\u9003\u8D70\u4E86\u3002";
     this.syncBattle();
+    this.log = "\u9003\u8D70\u4E86\u3002\u5B83\u8FD8\u5728\uFF0C\u8FD9\u4E00\u6CE2\u6CA1\u6709\u5956\u52B1\u3002";
   }
 };
 function beginUiRun(opts) {
@@ -16210,7 +16350,12 @@ function runUiSmoke(seed) {
   tap(shop, "\u65B0\u7684\u65C5\u9014");
   tap(shop, "\u7ECF\u5178");
   tap(shop, getSpirit("zao_li").name);
-  tap(shop, "\u8D70");
+  if (shop.slice?.phase === "battle") {
+    shop.slice.noteWin();
+    shop.battle = null;
+    shop.refresh();
+    acc.screens.add(shop.screen);
+  }
   if (shop.screen === "catch") {
     tap(shop, "\u653E\u8FC7");
   }
@@ -16244,8 +16389,13 @@ function runUiSmoke(seed) {
     mapped.slice.run.hasMap = true;
   }
   mapped.skipTo(10);
-  for (let i = 0; i < 8 && mapped.screen === "battle"; i += 1) {
-    tap(mapped, "\u8D70");
+  for (let i = 0; i < 8 && mapped.screen !== "map"; i += 1) {
+    if (mapped.screen === "battle" && mapped.slice?.phase === "battle") {
+      mapped.slice.noteWin();
+      mapped.battle = null;
+      mapped.refresh();
+      acc.screens.add(mapped.screen);
+    }
     if (mapped.screen === "catch") {
       tap(mapped, "\u653E\u8FC7");
     }
@@ -16359,6 +16509,7 @@ function walkPlayableUi(seed) {
       tap(app, "\u8FD4\u56DE");
       tap(app, "\u56CA");
       tap(app, "\u8FD4\u56DE");
+      tap(app, "\u8D70");
       if (mode === "\u77ED\u5F81" && id === "zao_li") {
         tap(app, "\u672F");
       }
@@ -16574,7 +16725,14 @@ function itemRows(ids, rows, source) {
     };
   });
 }
+function affinityNames(ids) {
+  if (!ids) {
+    return [];
+  }
+  return ids.filter((id) => id in AFFINITY_CN).map((id) => AFFINITY_CN[id]);
+}
 function nameplate(entity) {
+  const affinities = affinityNames(entity.affinities);
   return {
     id: entity.id,
     name: entity.name,
@@ -16582,7 +16740,9 @@ function nameplate(entity) {
     hp: entity.hp,
     maxHp: entity.maxHp,
     down: entity.hp <= 0,
-    ailment: formatAilment(entity.ailment)
+    ailment: formatAilment(entity.ailment),
+    affinities,
+    rule: affinities.length > 0 ? formatAffinityRule(affinities) : ""
   };
 }
 function selectBattle(battle, run, log = "") {
@@ -16590,7 +16750,7 @@ function selectBattle(battle, run, log = "") {
   const commands = [
     {
       id: "art",
-      label: "\u672F",
+      label: "\u51FA\u62DB",
       lockedReason: battle.active.artIds.length > 0 ? null : "\u6CA1\u6709\u53EF\u7528\u7684\u672F"
     },
     {
@@ -16600,10 +16760,10 @@ function selectBattle(battle, run, log = "") {
     },
     {
       id: "bag",
-      label: "\u56CA",
-      lockedReason: battle.potions > 0 ? null : "\u56CA\u91CC\u6CA1\u6709\u4E1C\u897F"
+      label: "\u7528\u836F",
+      lockedReason: battle.potions > 0 || (battle.bagCount ?? 0) > 0 ? null : "\u56CA\u91CC\u6CA1\u6709\u4E1C\u897F"
     },
-    { id: "flee", label: "\u8D70", lockedReason: battle.kind === "trainer" ? "\u5BF9\u624B\u62E6\u7740\u4E0D\u8BA9\u8D70" : null }
+    { id: "flee", label: "\u79BB\u5F00", lockedReason: battle.kind === "trainer" ? "\u5BF9\u624B\u62E6\u7740\u4E0D\u8BA9\u8D70" : null }
   ];
   return freeze({
     wave: run.wave,
@@ -16621,44 +16781,87 @@ function selectBattle(battle, run, log = "") {
   });
 }
 var SEAL_NAMES = ["\u51E1\u5370", "\u4E0A\u5370", "\u7279\u5370", "\u91D1\u5370", "\u7384\u5370"];
-function artLabel(artId) {
-  return loadTables().arts.find((row) => row.id === artId)?.name ?? artId;
+function artRow(artId) {
+  return loadTables().arts.find((row) => row.id === artId);
+}
+function livingFoeMatch(affinity, foes) {
+  const living = foes.filter((foe) => foe.hp > 0 && (foe.affinities?.length ?? 0) > 0);
+  if (living.length === 0) {
+    return null;
+  }
+  const chart = loadTables().typeChart;
+  const words = living.map(
+    (foe) => formatMatchWord(affinityMod(affinity, foe.affinities, chart))
+  );
+  return new Set(words).size === 1 ? words[0] : "\u770B\u76EE\u6807";
+}
+function unitDetail(entity) {
+  const aff = affinityNames(entity.affinities).join("\xB7");
+  const head = aff ? `${aff} ` : "";
+  return `${head}Lv ${entity.level} ${entity.hp}/${entity.maxHp}`;
 }
 function selectBattleOverlays(source) {
   const arts = (source.active.artIds ?? []).map((artId) => {
+    const row = artRow(artId);
     const left = source.active.focusLeft?.[artId];
     const exhausted = typeof left === "number" && left <= 0;
+    const tags = [];
+    if (row?.affinity) {
+      tags.push(AFFINITY_CN[row.affinity]);
+      const match = livingFoeMatch(row.affinity, source.foes);
+      if (match) {
+        tags.push(match);
+      }
+    }
+    if (typeof left === "number") {
+      tags.push(`\u4F59 ${left}`);
+    }
     return {
       id: artId,
-      label: artLabel(artId),
-      detail: typeof left === "number" ? `\u4F59 ${left}` : "",
-      lockedReason: exhausted ? "\u8FD9\u4E00\u5F0F\u5DF2\u7ECF\u7528\u5C3D" : null
+      label: row?.name ?? artId,
+      detail: tags.join(" "),
+      lockedReason: exhausted ? "\u8FD9\u4E00\u5F0F\u5DF2\u7ECF\u7528\u5C3D" : null,
+      ...row?.affinity ? { affinity: row.affinity } : {}
     };
   });
   const switchTargets = source.party.map((member, index) => ({ member, index })).filter(({ index }) => index !== source.activeIndex).map(({ member, index }) => ({
     id: member.instanceId ?? `${member.id}-${index}`,
     label: member.name,
-    detail: `Lv ${member.level} ${member.hp}/${member.maxHp}`,
+    detail: unitDetail(member),
     lockedReason: member.hp <= 0 ? "\u5DF2\u7ECF\u5012\u4E0B" : null
   }));
   const party = source.party.map((member, index) => ({
     id: member.instanceId ?? `${member.id}-${index}`,
     label: member.name,
-    detail: `Lv ${member.level} ${member.hp}/${member.maxHp}`,
-    lockedReason: member.hp <= 0 ? "\u5DF2\u7ECF\u5012\u4E0B" : null
+    detail: unitDetail(member),
+    lockedReason: member.hp <= 0 ? "\u5DF2\u7ECF\u5012\u4E0B" : index === source.activeIndex ? "\u6B63\u5728\u4E0A\u573A" : null
   }));
   const bag = [
     {
       id: "potion",
-      label: "\u7075\u9732",
+      label: "\u5C0F\u836F",
       detail: `x${source.potions}`,
-      lockedReason: source.potions > 0 ? null : "\u56CA\u91CC\u6CA1\u6709\u7075\u9732"
+      lockedReason: source.potions > 0 ? null : "\u56CA\u91CC\u6CA1\u6709\u5C0F\u836F"
     }
   ];
+  const boons = loadTables().boons;
+  for (const id of ["ether_dew", "cleanse_talisman", "focus_up", "focus_full"]) {
+    const count = source.bagItems?.[id] ?? 0;
+    if (count <= 0) {
+      continue;
+    }
+    const row = boons.find((boon) => boon.id === id);
+    bag.push({
+      id,
+      label: row?.name ?? id,
+      detail: `x${count} ${row ? formatBoonHint(row.kind, row.value, "bag") : ""}`.trim(),
+      lockedReason: null
+    });
+  }
   const targets = source.foes.map((foe, index) => ({
     id: foe.instanceId ?? `${foe.id}-${index}`,
     label: foe.name,
-    detail: `Lv ${foe.level} ${foe.hp}/${foe.maxHp}`,
+    detail: unitDetail(foe),
     lockedReason: foe.hp <= 0 ? "\u5DF2\u7ECF\u5012\u4E0B\uFF0C\u4E0D\u662F\u5408\u6CD5\u76EE\u6807" : null
   }));
   const seals = source.seals.map((count, tier) => ({
@@ -16676,7 +16879,7 @@ function selectRunProgress(source) {
     return {
       id: entry.id,
       label: entry.name,
-      detail: `${entry.cost} \u94B1`,
+      detail: entry.hint ? `${entry.cost} \u94B1 \xB7 ${entry.hint}` : `${entry.cost} \u94B1`,
       lockedReason: reason
     };
   });
@@ -16900,7 +17103,7 @@ var RunController = class {
     });
     this.slice.beginWave();
     this.battle = openBattle(this.slice);
-    this.log = "\u906D\u9047\u5F00\u59CB\u3002";
+    this.noteEncounter("\u906D\u9047\u5F00\u59CB\u3002");
     this.committed = false;
     this.commits = 0;
     this.forcedWin = null;
@@ -16951,10 +17154,19 @@ var RunController = class {
       case "switch.confirm":
         this.switchTo(payload.id ?? this.pendingSwitchId ?? "");
         return;
+      case "party.inspect":
+        return;
+      case "party.confirm": {
+        const id = payload.id ?? "";
+        if (id) {
+          this.switchTo(id);
+        }
+        return;
+      }
       case "bag.use":
         return;
       case "bag.confirm":
-        this.useItem();
+        this.useItem(payload.id || "potion");
         return;
       case "target.pick":
         this.pendingTargetId = payload.id ?? null;
@@ -16966,7 +17178,7 @@ var RunController = class {
         this.pendingSealTier = sealTierOf(payload.id);
         return;
       case "catch.confirm":
-        this.attemptCatch(this.pendingSealTier ?? 0);
+        this.attemptCatch(sealTierOf(payload.id) ?? this.pendingSealTier ?? 0);
         return;
       case "catch.skip":
         this.skipCatch();
@@ -17037,11 +17249,17 @@ var RunController = class {
     if (!battle.active.artIds.includes(artId)) {
       throw new Error(`unknown art: ${artId}`);
     }
+    const foeHp = battle.foe.hp;
+    const allyHp = battle.active.hp;
+    const foeName = battle.foe.name;
+    const foeAffinities = battle.foe.affinities;
     this.applyBattle({ type: "art", artId, ...targetId ? { targetId } : {} });
-    this.log = this.battle?.waitingFor === "target" ? "\u9009\u4E00\u4E2A\u76EE\u6807\u3002" : "\u51FA\u672F\u3002";
-    if (this.battle?.waitingFor !== "target") {
-      this.pendingArtId = null;
+    if (this.battle?.waitingFor === "target") {
+      this.log = "\u9009\u4E00\u4E2A\u76EE\u6807\u3002";
+      return;
     }
+    this.pendingArtId = null;
+    this.log = this.strikeLine(artId, foeName, foeAffinities, foeHp, allyHp);
   }
   /** 多目标战里出术后，战斗在等目标：把选中的目标交给战斗。 */
   confirmTarget(targetId) {
@@ -17053,10 +17271,15 @@ var RunController = class {
     if (index < 0) {
       return;
     }
+    const artId = this.pendingArtId;
+    const foeHp = battle.foe.hp;
+    const allyHp = battle.active.hp;
+    const foeName = battle.foe.name;
+    const foeAffinities = battle.foe.affinities;
     this.applyBattle({ type: "target", targetId: battle.foes[index].instanceId });
     this.pendingArtId = null;
     this.pendingTargetId = null;
-    this.log = "\u51FA\u672F\u3002";
+    this.log = artId ? this.strikeLine(artId, foeName, foeAffinities, foeHp, allyHp) : "\u51FA\u672F\u3002";
   }
   switchTo(id) {
     const battle = this.battle;
@@ -17067,17 +17290,32 @@ var RunController = class {
     if (index < 0) {
       throw new Error(`unknown party member: ${id}`);
     }
+    const next = battle.party[index];
     this.applyBattle({ type: "switch", partyIndex: index });
     this.pendingSwitchId = null;
-    this.log = "\u6362\u4F4D\u3002";
+    this.log = `\u6362\u4E0A${next.name}\u3002`;
   }
-  useItem() {
+  useItem(itemId = "potion") {
     const battle = this.battle;
-    if (!battle || battle.waitingFor !== "command" || battle.potions <= 0) {
+    const slice = this.slice;
+    if (!battle || battle.waitingFor !== "command") {
       return;
     }
-    this.applyBattle({ type: "bag" });
-    this.log = "\u7528\u4E86\u7075\u9732\u3002";
+    if (itemId === "potion") {
+      if (battle.potions <= 0) {
+        return;
+      }
+      this.applyBattle({ type: "bag" });
+      this.log = "\u7528\u4E86\u5C0F\u836F\u3002";
+      return;
+    }
+    if (!slice || (slice.run.bag[itemId] ?? 0) <= 0) {
+      return;
+    }
+    this.applyBattle({ type: "bag", itemId });
+    slice.run.bag[itemId] -= 1;
+    const name = loadTables().boons.find((boon) => boon.id === itemId)?.name ?? itemId;
+    this.log = `\u7528\u4E86${name}\u3002`;
   }
   flee() {
     const battle = this.battle;
@@ -17085,7 +17323,11 @@ var RunController = class {
       return;
     }
     this.applyBattle({ type: "run" });
-    this.log = "\u8BD5\u56FE\u79BB\u5F00\u3002";
+    const slice = this.slice;
+    if (slice?.phase === "battle") {
+      this.battle = openBattle(slice);
+      this.noteEncounter("\u79BB\u5F00\u4E86\u3002\u5B83\u8FD8\u5728\u3002");
+    }
   }
   /** 战后收契：扣一个所选档位的镇物再判定。没有库存时不动，留在收契相位。 */
   attemptCatch(tier = 0) {
@@ -17099,8 +17341,10 @@ var RunController = class {
     }
     seals[tier] -= 1;
     this.pendingSealTier = null;
-    const { caught } = slice.attemptCatch(0);
-    this.log = caught ? "\u6536\u5951\u6210\u529F\u3002" : "\u5B83\u6323\u8131\u4E86\u3002";
+    const foeId = slice.encounter?.foeId;
+    const name = foeId ? getSpirit(foeId).name : "\u5B83";
+    const { caught, chance } = slice.attemptCatch(0, tier);
+    this.log = formatSealResult(name, caught, chance);
     this.syncPhase();
   }
   skipCatch() {
@@ -17148,7 +17392,7 @@ var RunController = class {
       return;
     }
     slice.takeBoon(offer.id);
-    this.log = `\u9886\u4E86${offer.name}\u3002`;
+    this.log = formatBoonTaken(offer.name, formatBoonHint(offer.kind, offer.value));
     this.afterAdvance();
   }
   rerollShopFromCommand() {
@@ -17172,7 +17416,12 @@ var RunController = class {
     try {
       slice.buyStock(id);
     } catch {
+      return;
     }
+    const stock = stockForWave(slice.run.wave).find((item) => item.id === id);
+    const row = loadTables().boons.find((boon) => boon.id === id);
+    const name = stock?.name ?? row?.name ?? id;
+    this.log = row ? `\u4E70\u4E86${name}\u3002${formatBoonHint(row.kind, row.value)}` : `\u4E70\u4E86${name}\u3002`;
   }
   /** 大厅设置：没有进行中的局时也改账号。 */
   mutableAccount() {
@@ -17298,13 +17547,56 @@ var RunController = class {
     this.log = "\u539F\u5730\u6B47\u811A\uFF0C\u7EE7\u7EED\u8D76\u8DEF\u3002";
     this.afterAdvance();
   }
+  strikeLine(artId, foeName, foeAffinities, foeHpBefore, allyHpBefore) {
+    let artName = "\u8FD9\u4E00\u5F0F";
+    let artAffinity = "flame";
+    try {
+      const row = getArt(artId);
+      artName = row.name;
+      artAffinity = row.affinity;
+    } catch {
+    }
+    const foeHp = this.battle ? this.battle.foe.hp : 0;
+    const allyHp = this.battle ? this.battle.active.hp : allyHpBefore;
+    return formatStrike({
+      artName,
+      artAffinity,
+      foeAffinities,
+      foeName,
+      dealt: Math.max(0, foeHpBefore - foeHp),
+      foeDown: foeHp <= 0,
+      taken: Math.max(0, allyHpBefore - allyHp)
+    });
+  }
+  /** 开战一句：对手的灵性，以及手上哪一式克制。 */
+  noteEncounter(prefix) {
+    const battle = this.battle;
+    if (!battle) {
+      this.log = prefix;
+      return;
+    }
+    const arts = battle.active.artIds.flatMap((id) => {
+      try {
+        const row = getArt(id);
+        return [{ name: row.name, affinity: row.affinity }];
+      } catch {
+        return [];
+      }
+    });
+    this.log = formatEncounterHint({
+      prefix,
+      foeName: battle.foe.name,
+      foeAffinities: battle.foe.affinities,
+      arts
+    });
+  }
   /** 奖励/机缘结束后，若回到 battle 相位就开下一场。 */
   afterAdvance() {
     const slice = this.requireSlice();
     if (slice.phase === "battle") {
       slice.beginWave();
       this.battle = openBattle(slice);
-      this.log = "\u65B0\u7684\u4E00\u6CE2\u3002";
+      this.noteEncounter("\u65B0\u7684\u4E00\u6CE2\u3002");
       this.persistRun();
     }
     this.syncPhase();
@@ -17475,6 +17767,7 @@ var RunController = class {
         foe: this.battle.foe,
         party: this.battle.party,
         potions: this.battle.potions,
+        bagCount: battleBagCount(this.requireSlice().run.bag),
         kind: this.battle.kind
       },
       this.requireSlice().run,
@@ -17499,6 +17792,7 @@ var RunController = class {
       party: battle.party,
       foes: battle.foes,
       potions: battle.potions,
+      bagItems: this.slice?.run.bag,
       seals: battle.seals,
       activeIndex: battle.activeIndex
     });
@@ -17509,7 +17803,16 @@ var RunController = class {
       return selectRunProgress({ gold: 0, wave: 0 });
     }
     const stock = kind === "shop" || kind === "summary" ? stockForWave(slice.run.wave) : [];
-    const shop = stock.map((item) => ({ id: item.id, name: item.name, cost: item.cost }));
+    const boons = loadTables().boons;
+    const shop = stock.map((item) => {
+      const row = boons.find((boon) => boon.id === item.id);
+      return {
+        id: item.id,
+        name: item.name,
+        cost: item.cost,
+        ...row ? { hint: formatBoonHint(row.kind, row.value) } : {}
+      };
+    });
     const realms = loadTables().realms;
     const nodes = slice.realmChoices.map((realmId) => ({
       id: realmId,
@@ -17523,6 +17826,8 @@ var RunController = class {
       name: option.label
     })) : [];
     const shopState = slice.shop;
+    const rewardHint = kind === "summary" && slice.phase === "boon" && slice.boonChoices.length > 0 ? "\u70B9\u4E00\u9879\u5E26\u8D70\uFF0C\u4E0B\u4E00\u4ED7\u66F4\u597D\u6253\u3002" : "";
+    const note = [kind === "summary" ? this.log : "", rewardHint].filter((part) => part.length > 0).join(" ");
     return selectRunProgress({
       gold: slice.run.gold,
       wave: slice.run.wave,
@@ -17536,6 +17841,7 @@ var RunController = class {
         shopState.rerolls,
         shopState.lock ? shopState.offers.map((row) => row.tier) : void 0
       ) : 0,
+      ...note ? { note } : {},
       ...kind === "omen" && omen ? { note: `${omen.name}\u3002${omen.body}` } : {}
     });
   }
@@ -17625,6 +17931,7 @@ export {
   emptyAccount,
   encounterLevel,
   foeEncounterLevel,
+  formatAffinityRule,
   formatAilment,
   formatArtHint,
   formatArtPlay,
@@ -17637,7 +17944,9 @@ export {
   formatCodexLog,
   formatCodexSheet,
   formatEggTier,
+  formatEncounterHint,
   formatHpText,
+  formatMatchWord,
   formatMiss,
   formatNextHint,
   formatRunHarvest,

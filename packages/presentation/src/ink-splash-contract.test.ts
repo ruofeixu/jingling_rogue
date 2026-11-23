@@ -60,3 +60,63 @@ describe("ink splash on hit (B5d)", () => {
     expect(fx).toContain("NODE_DESTROYED");
   });
 });
+
+describe("ink dot on button tap (B5d)", () => {
+  it("keeps the tap dot smaller and shorter than a hit splash", () => {
+    expect(INK_FX.dotSize).toBeGreaterThanOrEqual(32);
+    expect(INK_FX.dotSize).toBeLessThanOrEqual(80);
+    expect(INK_FX.dotSeconds).toBeGreaterThanOrEqual(0.15);
+    expect(INK_FX.dotSeconds).toBeLessThanOrEqual(0.45);
+    expect(INK_FX.dotAlpha).toBeGreaterThan(0);
+    expect(INK_FX.dotAlpha).toBeLessThan(INK_FX.splashAlpha);
+  });
+
+  it("plays a splash at the tap point and skips it when reduce-motion is on", () => {
+    const button = read("assets/scripts/app/ui/Button.ts");
+    const shell = read("assets/scripts/app/AppShell.ts");
+    const fx = read("assets/scripts/app/ui/InkSplash.ts");
+
+    expect(button).toContain("playInkSplash");
+    expect(button).toContain("INK_FX.dotSize");
+    expect(button).toContain("INK_FX.dotSeconds");
+    expect(button).toMatch(/TOUCH_END[\s\S]{0,1200}playInkSplash/);
+    expect(button).toContain("inkFxReduceMotion");
+    expect(fx).toContain("export function setInkFxReduceMotion");
+    expect(fx).toContain("export function inkFxReduceMotion");
+    expect(shell).toContain("setInkFxReduceMotion");
+  });
+
+  it("does not steal taps from the button underneath", () => {
+    const fx = read("assets/scripts/app/ui/InkSplash.ts");
+    expect(fx).toMatch(/hitTest\s*=/);
+  });
+
+  it("still fires onTap if the touch event has no UI location", () => {
+    const button = read("assets/scripts/app/ui/Button.ts");
+    expect(button).toMatch(/getUILocation\?\.|typeof[\s\S]{0,60}getUILocation/);
+    expect(button).toMatch(/playInkSplash[\s\S]{0,400}onTap\(\)/);
+  });
+});
+
+describe("live splash cap (B5d)", () => {
+  it("keeps at most three live splash nodes and destroys the oldest", () => {
+    expect(INK_FX.maxLive).toBe(3);
+    const fx = read("assets/scripts/app/ui/InkSplash.ts");
+    expect(fx).toContain("INK_FX.maxLive");
+    expect(fx).toMatch(/live\.length\s*>\s*INK_FX\.maxLive/);
+    expect(fx).toMatch(/shift\(\)[\s\S]{0,240}destroy\(/);
+  });
+});
+
+describe("skill-start ink (B5d)", () => {
+  it("splashes the ally art in palette ink when confirming an art", () => {
+    const battle = read("assets/scripts/app/screens/BattleScreen.ts");
+    const shell = read("assets/scripts/app/AppShell.ts");
+
+    expect(battle).toContain("inkToneForAffinity");
+    expect(battle).toContain("panel.affinity");
+    expect(battle).toMatch(/arts\.pick\.confirm[\s\S]{0,800}playInkSplash|playInkSplash[\s\S]{0,800}arts\.pick\.confirm/);
+    expect(battle).toMatch(/!reduceMotion[\s\S]{0,800}inkToneForAffinity|inkToneForAffinity[\s\S]{0,800}reduceMotion/);
+    expect(shell).toMatch(/affinity:\s*[\s\S]{0,200}overlaySelectedId|panelView\.arts/);
+  });
+});

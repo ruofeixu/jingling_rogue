@@ -87,3 +87,14 @@ export function buildViewport(input: ViewportInput): Viewport {
     content,
   });
 }
+
+/**
+ * 内容框中心相对画布中心的偏移（y 向上）。
+ * 刘海上大下小，原点要下移，布局用的 content 高才和屏幕安全区对齐。
+ */
+export function contentCenterOffset(viewport: Viewport): { readonly x: number; readonly y: number } {
+  return {
+    x: (viewport.safe.left - viewport.safe.right) / 2,
+    y: (viewport.safe.bottom - viewport.safe.top) / 2,
+  };
+}

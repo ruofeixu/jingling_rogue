@@ -40,7 +40,7 @@
 
 ### Task 5：验证
 - [x] `pnpm test`、`pnpm check:forbidden`、`pnpm sync:core`、`pnpm sync:presentation`、`assets/scripts/app/` strict 类型检查。
-- [ ] **人工看图（需负责人）**：Cocos 预览里看 title / starter / battle / summary / victory。本机无预览时记未完成。
+- [x] **人工看图（2026-11-22）**：预览 + 微信/抖音截图 title / starter / battle / summary / victory。宣纸底、朱砂主按钮、书法标题、水墨立绘都在，无卡通残留。剩下的叠层立绘、结算空态文案、选宠标题裁切归 B5c/B5d。
 
 ## 执行记录（2026-10-31）
 
@@ -59,7 +59,7 @@
 - 程序化控件：`Panel.ts`、`Button.ts` 的回退画法去掉卡通的底部立体厚边与顶部高光条，改为平涂 + 半宽淡墨细边。
 - 被改写的测试（都是锁卡通字面量的，改为锁 token）：`theme.test.ts`、`hp.test.ts`、`item-icon.test.ts`、`creator-entry.test.ts`（paint.ts 与 lobby-boot 的颜色断言）、`preview-pack.test.ts`、`real-tokens.test.ts`。没有删除任何非颜色断言。
 - `pnpm test`：core 279 / presentation 358 / platform 17；禁用词 clean；vendor 一致。`assets/scripts/app/` strict 类型检查无报错；`assets/scripts/ui/lobby.ts:206, :447` 两处 `Label` 传给 `Node` 参数的类型错误在 HEAD 就有，属于旧 Boot 绘制路径（`LEGACY_BOOT = false` 时不走），未改。
-- **人工看图未完成**：本机无 Cocos 预览。
+- **人工看图（2026-11-22）**：`docs/ui/baselines/evidence/2026-11-22/` 的 title/starter/battle/summary/victory。色板和控件质感已是水墨；观感缺口记入 B5。
 
 ## 退出证据
 

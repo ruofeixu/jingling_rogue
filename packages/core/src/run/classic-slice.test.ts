@@ -95,4 +95,18 @@ describe("ClassicSlice", () => {
     expect(slice.account.codex).toContain(foeId);
     expect(slice.phase).toBe("boon");
   });
+
+  it("lets the chosen seal tier change the catch chance", () => {
+    const chance = (tier: number) => {
+      const slice = new ClassicSlice({ seed: "seal-tier", starterId: "zao_li" });
+      slice.beginWave();
+      if (slice.encounter) {
+        slice.encounter.foeId = "huo_de_li";
+      }
+      slice.noteWin();
+      return slice.attemptCatch(0, tier).chance;
+    };
+
+    expect(chance(4)).toBeGreaterThan(chance(0));
+  });
 });

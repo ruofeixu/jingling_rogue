@@ -1,4 +1,4 @@
-import { Canvas, Component, Layers, Node, ResolutionPolicy, UITransform, Widget, director, screen, view, _decorator } from "cc";
+import { Canvas, Component, Layers, Node, ResolutionPolicy, UITransform, Widget, director, screen, sys, view, _decorator } from "cc";
 import {
   DESIGN_HEIGHT,
   DESIGN_WIDTH,
@@ -8,6 +8,7 @@ import {
   buildModeModel,
   buildTitleModel,
   buildViewport,
+  contentCenterOffset,
   buildResponsiveFrame,
   backActionFor,
   backButtonLayout,
@@ -19,6 +20,7 @@ import {
   buildSettingsModel,
   buildBattleModel,
   buildOverlayModel,
+  preferOverlayId,
   buildOutcomeModel,
   buildProgressModel,
   closeOverlay,
@@ -42,6 +44,7 @@ import { TitleScreen } from "./screens/TitleScreen";
 import { ModeScreen } from "./screens/ModeScreen";
 import { LobbyScreen } from "./screens/LobbyScreen";
 import { StarterScreen } from "./screens/StarterScreen";
+import { resetPortraitBundle } from "../ui/portrait";
 import { BattleScreen } from "./screens/BattleScreen";
 import { OverlayScreen } from "./screens/OverlayScreen";
 import { ProgressScreen } from "./screens/ProgressScreen";
@@ -49,6 +52,7 @@ import { OutcomeScreen } from "./screens/OutcomeScreen";
 import { makeBackdrop } from "./ui/Backdrop";
 import { UI_SKIN_READY_EVENT } from "./ui/skin-event.ts";
 import { playInkWash } from "./ui/InkWash";
+import { setInkFxReduceMotion } from "./ui/InkSplash";
 import { makeButton } from "./ui/Button";
 import {
   emptyAccount,
@@ -114,7 +118,7 @@ export interface RunControllerLike {
 }
 
 /** 没有战斗时的占位投影，只用于 battle 页 empty 态。 */
-const EMPTY_PLATE = { id: "", name: "—", level: 0, hp: 0, maxHp: 0, down: false, ailment: null };
+const EMPTY_PLATE = { id: "", name: "—", level: 0, hp: 0, maxHp: 0, down: false, ailment: null, affinities: [] as const, rule: "" };
 const OVERLAY_KINDS: ReadonlySet<string> = new Set(["arts", "switch", "party", "bag", "target", "catch"]);
 /** 战斗中就地显示在战斗画面上的选择面板，不切整页。 */
 const BATTLE_PANELS: ReadonlySet<string> = new Set(["arts", "switch", "party", "bag", "target", "catch"]);
@@ -132,7 +136,7 @@ const EMPTY_PROGRESS: RunProgressView = {
   gold: 0, wave: 0, deltas: [], offers: [], shop: [], omens: [], nodes: [], canOpenOmen: false, rerollCost: 0,
 };
 const PROGRESS_ITEMS: Record<string, (v: RunProgressView) => readonly unknown[]> = {
-  summary: (v) => [...v.deltas, ...v.offers],
+  summary: (v) => [...v.deltas, ...v.offers, ...v.shop],
   shop: (v) => v.shop,
   omen: (v) => v.omens,
   map: (v) => v.nodes,
@@ -157,11 +161,12 @@ const EMPTY_BATTLE_VIEW: BattleView = {
   ally: EMPTY_PLATE,
   foe: EMPTY_PLATE,
   partySize: 0,
+  items: [],
   commands: [
-    { id: "art", label: "术", lockedReason: "没有进行中的战斗" },
+    { id: "art", label: "出招", lockedReason: "没有进行中的战斗" },
     { id: "party", label: "队伍", lockedReason: "没有进行中的战斗" },
-    { id: "bag", label: "囊", lockedReason: "没有进行中的战斗" },
-    { id: "flee", label: "走", lockedReason: "没有进行中的战斗" },
+    { id: "bag", label: "用药", lockedReason: "没有进行中的战斗" },
+    { id: "flee", label: "离开", lockedReason: "没有进行中的战斗" },
   ],
   log: "",
 };
@@ -346,6 +351,15 @@ export class AppShell extends Component {
   private pendingMode: string | null = null;
   private starterArt: "ready" | "loading" | "error" = "ready";
 
+  /** 立绘分包失败时切到错误态并重挂一次。已是错误态就停，避免每张卡都重挂。 */
+  private noteStarterArtFailed(): void {
+    if (this.routeId !== "starter" || this.starterArt === "error") {
+      return;
+    }
+    this.starterArt = "error";
+    this.route("starter");
+  }
+
   /**
    * 账号快照与存档摘要由宿主注入（U4 起改由 core selector 投影）。
    * 壳层只拥有瞬时 UI 状态，不拥有玩法状态。
@@ -457,14 +471,14 @@ export class AppShell extends Component {
   private copy = {
     title: "契灵志怪",
     subtitle: "精怪肉鸽",
-    titleHint: "点「名词」看专有词。择一契灵，入世历劫。",
-    modeHint: "点模式开局。右上「？」有名词。",
+    titleHint: "点「新的旅途」。第一次选短征，二十波就能打完。",
+    modeHint: "红色的「短征」是第一局。打完二十波就结束。",
     modes: [
-      { id: "sprint", label: "短征" },
-      { id: "classic", label: "经典" },
-      { id: "daily", label: "今日试炼" },
-      { id: "endless", label: "无尽长夜" },
-      { id: "challenge", label: "苛令" },
+      { id: "sprint", label: "短征 · 先玩这个" },
+      { id: "classic", label: "经典 · 打完整局" },
+      { id: "daily", label: "今日试炼 · 每天一局" },
+      { id: "endless", label: "无尽长夜 · 打到倒下" },
+      { id: "challenge", label: "苛令 · 规则更狠" },
     ] as { id: string; label: string; lockedReason?: string }[],
   };
 
@@ -490,6 +504,12 @@ export class AppShell extends Component {
       return;
     }
     // command 意图：接真实回合驱动。有 controller 就执行并重投影；否则退回演示日志。
+    if (intent.command === "starter.retry-art") {
+      this.starterArt = "ready";
+      resetPortraitBundle();
+      this.route("starter");
+      return;
+    }
     if (intent.command === "starter.pick" && intent.payload.id) {
       this.starterSelectedId = intent.payload.id;
     }
@@ -497,18 +517,24 @@ export class AppShell extends Component {
       this.pendingMode = intent.payload.mode;
     }
     // 弹层里点某一行只是"选中"：记下来，主按钮据此变为可用。
-    const picksRow = OVERLAY_KINDS.has(this.routeId) && !intent.command.endsWith(".confirm") && !!intent.payload.id;
+    const overlayHere = OVERLAY_KINDS.has(this.routeId);
+    const picksRow = overlayHere && !intent.command.endsWith(".confirm") && !!intent.payload.id;
     if (picksRow) {
       this.overlaySelectedId = intent.payload.id;
     }
     if (this.runController) {
-      const payload = intent.command === "starter.confirm"
-        ? {
-            ...intent.payload,
-            ...(this.pendingMode ? { mode: this.pendingMode } : {}),
-            ...(this.starterSelectedId ? { starterId: this.starterSelectedId } : {}),
-          }
-        : intent.payload;
+      const payload = {
+        ...(overlayHere && intent.command.endsWith(".confirm") && this.overlaySelectedId
+          ? { id: this.overlaySelectedId }
+          : {}),
+        ...intent.payload,
+        ...(intent.command === "starter.confirm"
+          ? {
+              ...(this.pendingMode ? { mode: this.pendingMode } : {}),
+              ...(this.starterSelectedId ? { starterId: this.starterSelectedId } : {}),
+            }
+          : {}),
+      };
       const done = this.runController.execute(intent.command, payload);
       if (done instanceof Promise) {
         // 读档：等存储读完再路由；失败留在原页。
@@ -596,6 +622,12 @@ export class AppShell extends Component {
     }
     this.routeId = next;
     this.refreshFromController();
+    if (this.overlaySelectedId === null && next in OVERLAY_ITEMS) {
+      const rows = OVERLAY_ITEMS[next]?.(this.runController.overlaysView()) ?? [];
+      this.overlaySelectedId = preferOverlayId(
+        rows as readonly { id: string; detail: string; lockedReason: string | null }[],
+      );
+    }
     this.route(next);
   }
   /** 文本缩放是壳层瞬时状态；减少动效跟账号设置走，陈列页仍可临时覆盖。 */
@@ -604,6 +636,7 @@ export class AppShell extends Component {
 
   private syncReduceMotion(): void {
     this.reduceMotion = this.account.settings.display.reduceMotion === true;
+    setInkFxReduceMotion(this.reduceMotion);
   }
 
   /** 供陈列页演示：文本缩放到 200%、开关减少动效。 */
@@ -613,6 +646,7 @@ export class AppShell extends Component {
     }
     if (typeof prefs.reduceMotion === "boolean") {
       this.reduceMotion = prefs.reduceMotion;
+      setInkFxReduceMotion(this.reduceMotion);
     }
     this.route(this.routeId);
   }
@@ -696,6 +730,9 @@ export class AppShell extends Component {
     // 只在换页时洗墨：同一页的刷新、改窗口重排不播；「减少动效」下不播。
     // 不能拿 this.routeId 对比：afterCommand 会先把 routeId 改成目标页再调 route。
     const prev = this.lastMountedRoute;
+    if (screenId === "starter" && prev !== "starter") {
+      this.starterArt = "ready";
+    }
     this.cameFromBattle = prev !== null && BATTLE_BG.has(prev);
     const changed = prev !== null && screenId !== prev && !(BATTLE_BG.has(prev) && BATTLE_BG.has(screenId));
     this.lastMountedRoute = screenId;
@@ -769,27 +806,34 @@ export class AppShell extends Component {
   }
 
   private mount(renderer: RendererKind): void {
-    const host = new Node(`shell-host-${renderer}`);
+    const canvasHost = new Node(`shell-host-${renderer}`);
     // 固定放在 UI_2D：Boot 节点在 DEFAULT 层，UI 相机只画 UI_2D/UI_3D，继承它的层会整屏空白。
     // 子节点都按 `parent.layer` 继承，所以只要宿主在 UI_2D，整页就在 UI_2D。
-    host.layer = Layers.Enum.UI_2D;
-    this.node.addChild(host);
+    canvasHost.layer = Layers.Enum.UI_2D;
+    this.node.addChild(canvasHost);
     // boot.scene 里 Boot 挂在 UI 相机（z=1000）下面；宿主拉回画布平面，否则整页贴在相机近裁面上被裁掉。
     const world = this.node.worldPosition;
-    host.setWorldPosition(world.x, world.y, 0);
-    host.addComponent(UITransform);
-    this.host = host;
+    canvasHost.setWorldPosition(world.x, world.y, 0);
+    canvasHost.addComponent(UITransform);
+    this.host = canvasHost;
     this.mountedRenderer = renderer;
 
+    let host = canvasHost;
     // presentation 页是自足的独立画面：先铺一层不透明背景，遮住背后任何东西。
     // 按路由选背景贴图（有则用图，无则回退纯色）。legacy 回退不铺。
     if (renderer === "presentation") {
       // 背景铺满当前设计尺寸（跟窗口同比例），不再固定 750×1334，长屏上下不留空。
-      makeBackdrop(host, {
+      makeBackdrop(canvasHost, {
         width: this.viewport.design.width,
         height: this.viewport.design.height,
         skin: backdropSkinFor(this.routeId),
       });
+      const origin = contentCenterOffset(this.viewport);
+      const page = new Node("page-safe");
+      page.layer = canvasHost.layer;
+      canvasHost.addChild(page);
+      page.setPosition(origin.x, origin.y, 0);
+      host = page;
     }
 
     if (this.routeId === DIAGNOSTICS_SCREEN_ID) {
@@ -872,7 +916,7 @@ export class AppShell extends Component {
     if (renderer === "presentation" && PROGRESS_KINDS.has(this.routeId)) {
       const view = this.progressView ?? EMPTY_PROGRESS;
       const rows = PROGRESS_ITEMS[this.routeId](view);
-      const blank = this.routeId === "summary" ? view.deltas.length === 0 : rows.length === 0;
+      const blank = rows.length === 0;
       this.model = buildProgressModel({
         kind: this.routeId as "summary",
         state: this.resolveState(blank ? "empty" : "normal") as "normal",
@@ -911,6 +955,10 @@ export class AppShell extends Component {
         selectedId: this.overlaySelectedId,
       });
       this.model = panelModel;
+      const selectedArt =
+        this.routeId === "arts" && this.overlaySelectedId
+          ? panelView.arts.find((row) => row.id === this.overlaySelectedId)
+          : undefined;
       this.battleScreen.mount(host, battleModel, {
         viewport: this.viewport,
         textScale: this.textScale,
@@ -919,7 +967,7 @@ export class AppShell extends Component {
         battleSpeed: this.account.settings.play.battleSpeed,
         // 已经在战斗里，不再整页淡入
         fadeIn: false,
-        panel: { model: panelModel, selectedId: this.overlaySelectedId },
+        panel: { model: panelModel, selectedId: this.overlaySelectedId, affinity: selectedArt?.affinity },
         onAction: (id) => this.dispatch(id),
       });
       return;
@@ -931,7 +979,9 @@ export class AppShell extends Component {
       this.model = buildOverlayModel({
         kind: this.routeId as "arts",
         state: this.resolveState(items.length === 0 ? "empty" : "normal") as "normal",
-        reason: this.resolveReason(),
+        reason:
+          this.resolveReason() ??
+          (this.routeId === "catch" ? "投出镇物，成功就入队。放过则继续赶路。" : undefined),
         view,
         selectedId: this.overlaySelectedId,
       });
@@ -990,6 +1040,7 @@ export class AppShell extends Component {
         viewport: this.viewport,
         textScale: this.textScale,
         onAction: (id) => this.dispatch(id),
+        onArtFail: () => this.noteStarterArtFailed(),
       });
       return;
     }
@@ -1051,14 +1102,14 @@ export class AppShell extends Component {
   /** 方向变化只更新 viewport model；页面 state 与未提交选择不受影响。 */
   private refreshViewport(): void {
     const win = screen.windowSize;
+    const draft = buildViewport({ width: win.width, height: win.height });
+    view.setDesignResolutionSize(draft.design.width, draft.design.height, ResolutionPolicy.EXACT_FIT);
+    this.realignCanvas();
     this.viewport = buildViewport({
       width: win.width,
       height: win.height,
-      safeArea: this.readSafeArea(),
+      safeArea: this.readSafeArea(draft.design),
     });
-    const design = this.viewport.design;
-    view.setDesignResolutionSize(design.width, design.height, ResolutionPolicy.EXACT_FIT);
-    this.realignCanvas();
   }
 
   /**
@@ -1074,16 +1125,19 @@ export class AppShell extends Component {
     (canvas as unknown as { _onResizeCamera?: () => void })._onResizeCamera?.();
   }
 
-  private readSafeArea(): { top: number; bottom: number; left: number; right: number } {
-    const raw = (screen as unknown as { safeArea?: Record<string, number> }).safeArea;
-    if (!raw) {
-      return { top: 0, bottom: 0, left: 0, right: 0 };
-    }
+  private readSafeArea(design: { width: number; height: number }): {
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+  } {
+    // 引擎给的是设计像素 Rect（原点左下），不是 { top, bottom, left, right }。
+    const rect = sys.getSafeAreaRect(false);
     return {
-      top: raw.top ?? 0,
-      bottom: raw.bottom ?? 0,
-      left: raw.left ?? 0,
-      right: raw.right ?? 0,
+      left: Math.max(0, rect.x),
+      bottom: Math.max(0, rect.y),
+      right: Math.max(0, design.width - rect.x - rect.width),
+      top: Math.max(0, design.height - rect.y - rect.height),
     };
   }
 }

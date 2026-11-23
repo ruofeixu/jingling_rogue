@@ -29,8 +29,8 @@ describe("classic schedule", () => {
     expect(foeEncounterLevel(11)).toBe(encounterLevel(11) - 3);
     expect(foeEncounterLevel(21)).toBe(encounterLevel(21) + 9);
     expect(foeEncounterLevel(181)).toBe(Math.max(1, encounterLevel(181) - 12));
-    expect(earlyAffinityClamp(1)).toEqual({ min: 0.9, max: 1.1 });
-    expect(earlyAffinityClamp(11)).toEqual({ min: 0.8, max: 1.25 });
+    expect(earlyAffinityClamp(1)).toEqual({ min: 0.75, max: 1.5 });
+    expect(earlyAffinityClamp(11)).toEqual({ min: 0.6, max: 1.75 });
     expect(earlyAffinityClamp(21)).toBeUndefined();
     expect(describeWave(10, "any").shields).toBe(0);
     expect(describeWave(40, "any").shields).toBe(1);

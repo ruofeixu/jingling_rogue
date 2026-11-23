@@ -1,6 +1,7 @@
-import { Color, Graphics, Label, Node, Sprite, Tween, UIOpacity, UITransform, Vec3, tween } from "cc";
+import { Color, EventTouch, Graphics, Label, Node, Sprite, Tween, UIOpacity, UITransform, Vec3, tween } from "cc";
 import {
   COLOR,
+  INK_FX,
   MIN_HIT_SIZE,
   RADIUS,
   SPACE,
@@ -10,6 +11,7 @@ import {
   type ScreenAction,
 } from "../../vendor/jinglingPresentation";
 import { UiSkin, applyUiFont } from "./UiSkin.ts";
+import { inkFxReduceMotion, playInkSplash } from "./InkSplash.ts";
 
 function color(token: Rgb, alpha = 255): Color {
   return new Color(token[0], token[1], token[2], alpha);
@@ -172,8 +174,21 @@ export function makeButton(parent: Node, opts: ButtonOptions, onTap?: () => void
     node.on(Node.EventType.TOUCH_CANCEL, () => scaleTo(node, 1, PRESS_OUT_SEC), node);
     node.on(
       Node.EventType.TOUCH_END,
-      () => {
+      (event?: EventTouch) => {
         scaleTo(node, 1, PRESS_OUT_SEC);
+        if (!inkFxReduceMotion()) {
+          const ui = event?.getUILocation?.();
+          const local = ui
+            ? transform.convertToNodeSpaceAR(new Vec3(ui.x, ui.y, 0))
+            : new Vec3(0, 0, 0);
+          playInkSplash(node, {
+            x: local.x,
+            y: local.y,
+            size: INK_FX.dotSize,
+            seconds: INK_FX.dotSeconds,
+            alpha: INK_FX.dotAlpha,
+          });
+        }
         onTap();
       },
       node,

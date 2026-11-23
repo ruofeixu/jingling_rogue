@@ -70,7 +70,9 @@ export function buildOutcomeModel(input: OutcomeModelInput): ScreenModel {
         : {}),
   };
 
-  const secondary: ScreenActionInput[] = [{ id: OUTCOME_ACTIONS.lobby, label: "回厅" }];
+  const secondary: ScreenActionInput[] = [
+    { id: OUTCOME_ACTIONS.lobby, label: input.kind === "defeat" ? "回厅再来" : "回厅" },
+  ];
   if (spec.reveals && !input.skipped) {
     secondary.push({ id: OUTCOME_ACTIONS.skip, label: "跳过" });
   }
@@ -91,7 +93,9 @@ export function buildOutcomeModel(input: OutcomeModelInput): ScreenModel {
     screenId: input.kind,
     state: input.state,
     accessibleName: spec.accessibleName,
-    reason: input.reason,
+    reason:
+      input.reason ??
+      (input.kind === "defeat" ? "记下之后回厅，可以再开一局。" : undefined),
     emptyHint: input.state === "empty" ? spec.emptyHint : undefined,
     primaryAction: commit,
     secondaryActions: secondary,

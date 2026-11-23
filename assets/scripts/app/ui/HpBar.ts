@@ -1,5 +1,5 @@
-import { Color, Graphics, Node, UITransform } from "cc";
-import { COLOR, HP_COLOR, RADIUS, SPACE, type Rgb } from "../../vendor/jinglingPresentation";
+import { Color, Graphics, Node, Tween, UIOpacity, UITransform, tween } from "cc";
+import { COLOR, HP_COLOR, INK_FX, RADIUS, SPACE, type Rgb } from "../../vendor/jinglingPresentation";
 
 export type HpBarTone = "ally" | "foe" | "low";
 
@@ -15,6 +15,7 @@ export interface HpBarOptions {
 export interface HpBarHandle {
   readonly node: Node;
   setRatio(ratio: number, tone: HpBarTone): void;
+  flashTrail(fromRatio: number, toRatio: number): void;
 }
 
 function color(token: Rgb, alpha = 255): Color {
@@ -47,6 +48,15 @@ export function makeHpBar(parent: Node, opts: HpBarOptions): HpBarHandle {
   track.strokeColor = color(COLOR.edge);
   track.lineWidth = SPACE.xs / 2;
   track.stroke();
+
+  // 墨痕在填充后面：血条缩短时才露出来。单独节点，避免和槽/填充抢同一个 UIRenderer。
+  const trailNode = new Node("trail");
+  trailNode.layer = parent.layer;
+  node.addChild(trailNode);
+  trailNode.addComponent(UITransform);
+  const trail = trailNode.addComponent(Graphics);
+  const trailFade = trailNode.addComponent(UIOpacity);
+  trailFade.opacity = 0;
 
   const fillNode = new Node("fill");
   fillNode.layer = parent.layer;
@@ -86,10 +96,36 @@ export function makeHpBar(parent: Node, opts: HpBarOptions): HpBarHandle {
   };
 
   paint(opts.ratio, opts.tone);
+
+  const flashTrail = (fromRatio: number, toRatio: number): void => {
+    const from = Math.max(0, Math.min(1, fromRatio));
+    const to = Math.max(0, Math.min(1, toRatio));
+    if (to >= from) {
+      return;
+    }
+    const inset = SPACE.xs / 2;
+    const innerH = opts.height - SPACE.xs;
+    const left = Math.max(0, Math.round((opts.width - SPACE.xs) * to));
+    const right = Math.max(0, Math.round((opts.width - SPACE.xs) * from));
+    const vacated = right - left;
+    Tween.stopAllByTarget(trailFade);
+    trail.clear();
+    if (vacated <= 0 || innerH <= 0) {
+      trailFade.opacity = 0;
+      return;
+    }
+    trail.rect(-halfW + inset + left, -innerH / 2, vacated, innerH);
+    trail.fillColor = color(COLOR.ink, Math.round(INK_FX.trailAlpha * 255));
+    trail.fill();
+    trailFade.opacity = 255;
+    tween(trailFade).to(INK_FX.trailSeconds, { opacity: 0 }).start();
+  };
+
   return {
     node,
     setRatio(ratio, tone) {
       paint(ratio, tone);
     },
+    flashTrail,
   };
 }

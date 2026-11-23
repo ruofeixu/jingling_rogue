@@ -460,18 +460,23 @@ export function canUseFormItem(run: RunSession, itemId: string): boolean {
   return false;
 }
 
-export function useBagItem(
-  run: RunSession,
+export const BATTLE_BAG_IDS = ["ether_dew", "cleanse_talisman", "focus_up", "focus_full"] as const;
+
+export function battleBagCount(bag: Readonly<Record<string, number>> | undefined): number {
+  return BATTLE_BAG_IDS.reduce((sum, id) => sum + (bag?.[id] ?? 0), 0);
+}
+
+/** 战斗里用掉一件囊中物：只改这只精怪，不扣库存。 */
+export function applyBattleBagEffect(
   unit: { ailment: { kind: string } | null; focusLeft: Record<string, number>; artIds: string[] },
   itemId: string,
-): void {
-  if ((run.bag[itemId] ?? 0) <= 0) {
-    throw new Error("bag empty");
-  }
-  run.bag[itemId] -= 1;
+): boolean {
   if (itemId === "cleanse_talisman") {
     unit.ailment = null;
-    return;
+    return true;
+  }
+  if (itemId !== "ether_dew" && itemId !== "focus_up" && itemId !== "focus_full") {
+    return false;
   }
   for (const artId of unit.artIds) {
     const max = getArt(artId).focus;
@@ -486,6 +491,19 @@ export function useBagItem(
       unit.focusLeft[artId] = max;
     }
   }
+  return true;
+}
+
+export function useBagItem(
+  run: RunSession,
+  unit: { ailment: { kind: string } | null; focusLeft: Record<string, number>; artIds: string[] },
+  itemId: string,
+): void {
+  if ((run.bag[itemId] ?? 0) <= 0) {
+    throw new Error("bag empty");
+  }
+  run.bag[itemId] -= 1;
+  applyBattleBagEffect(unit, itemId);
 }
 
 export function evolveNeed(id: string): number {

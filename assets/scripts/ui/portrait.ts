@@ -4,7 +4,11 @@ import { PORTRAIT_BUNDLE, PORTRAIT_IDS, portraitFit, portraitTexturePath } from 
 const frames = new Map<string, SpriteFrame>();
 let bundlePromise: Promise<AssetManager.Bundle | null> | undefined;
 
-/** 立绘是小游戏分包，首屏不下载；这里按需加载一次并复用。 */
+/** 清掉失败中的分包请求，让「重试载入立绘」能再要一次。已成功的贴图缓存不动。 */
+export function resetPortraitBundle(): void {
+  bundlePromise = undefined;
+}
+
 function portraitBundle(): Promise<AssetManager.Bundle | null> {
   if (!bundlePromise) {
     bundlePromise = new Promise((resolve) => {
@@ -13,7 +17,7 @@ function portraitBundle(): Promise<AssetManager.Bundle | null> {
         resolve(cached);
         return;
       }
-      assetManager.loadBundle(PORTRAIT_BUNDLE, (err, bundle) => {
+        assetManager.loadBundle(PORTRAIT_BUNDLE, (err: Error | null, bundle: AssetManager.Bundle) => {
         if (err || !bundle) {
           console.warn("[portrait] bundle load failed", PORTRAIT_BUNDLE, err);
           resolve(null);

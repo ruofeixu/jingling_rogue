@@ -321,7 +321,7 @@ export function buildAchievementsModel(input: AchievementsModelInput): ScreenMod
     reason: input.reason ?? selectedLine ?? undefined,
     emptyHint:
       input.state === "empty"
-        ? `还没有成就。${progressLine(0, input.view.total)}，通关与收契后会出现。`
+        ? "通关与收契后会出现"
         : undefined,
     primaryAction: {
       id: LOBBY_ACTIONS.claimAchievement,

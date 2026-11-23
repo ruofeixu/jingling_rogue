@@ -134,6 +134,13 @@ export class ClassicSlice {
     this.openBoon();
   }
 
+  /** 野战离开：不给钱、不给机缘，遭遇还停在这一波。 */
+  noteFlee(): void {
+    this.phase = "battle";
+    this.boonChoices = [];
+    this.shop = null;
+  }
+
   resolveCatch(caught: boolean): void {
     const foeId = this.encounter?.foeId;
     if (caught && foeId) {
@@ -149,12 +156,13 @@ export class ClassicSlice {
     this.openBoon();
   }
 
-  attemptCatch(hpRatio = 0): { chance: number; caught: boolean } {
+  attemptCatch(hpRatio = 0, tier = 1): { chance: number; caught: boolean } {
     const rng = new RngStream(this.run.seed).child(2000 + this.run.wave);
     const foeId = this.encounter?.foeId;
+    const seal = SEAL_TIERS[tier] ?? SEAL_TIERS[0];
     const result = trySeal({
       hpRatio,
-      sealMul: SEAL_TIERS[1].mul,
+      sealMul: seal.mul,
       catchRate: foeId ? speciesCatchRate(getSpirit(foeId)) : 255,
       catchBoon: catchModifier(this.run),
       rng,

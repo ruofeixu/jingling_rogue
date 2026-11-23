@@ -31,6 +31,20 @@ describe("RunController drives a real run", () => {
     expect(view!.ally.hp).toBeGreaterThan(0);
   });
 
+  it("fleeing a wild fight stays on the same wave and does not hand out a reward", () => {
+    const controller = newRun();
+    const wave = controller.snapshot().run.wave;
+    const gold = controller.snapshot().run.gold;
+
+    controller.execute("battle.flee", {});
+
+    expect(controller.phase()).toBe("battle");
+    expect(controller.snapshot().run.wave).toBe(wave);
+    expect(controller.snapshot().run.gold).toBe(gold);
+    expect(controller.battleView()?.log ?? "").toMatch(/离开了/);
+    expect(controller.battleView()?.foe.name).toBeTruthy();
+  });
+
   it("changes state when a battle command is executed", () => {
     const controller = newRun();
     const before = controller.battleView()!;
@@ -224,6 +238,7 @@ describe("RunController catch phase (B3 #1)", () => {
 
     expect(controller.phase()).toBe("boon");
     expect(controller.snapshot().run.seals[0]).toBe(before - 1);
+    expect(controller.progressView("summary").note ?? "").toMatch(/收契成功|挣脱/);
   });
 
   it("does nothing when the picked seal is out of stock", () => {
@@ -266,6 +281,25 @@ describe("RunController rewards (B3 #2)", () => {
       expect(row.label).not.toBe(row.id);
       expect(row.detail).toBeTruthy();
     }
+    expect(controller.progressView("summary").note ?? "").toMatch(/点一项带走/);
+    const stall = controller.progressView("summary").shop.find((row) => row.id === "small_draught");
+    expect(stall?.detail ?? "").toMatch(/用药次数/);
+  });
+
+  it("uses a bought 灵露 from the battle bag", () => {
+    const controller = newRun();
+    controller.snapshot().run.bag.ether_dew = 1;
+
+    const ether = controller.overlaysView().bag.find((row) => row.id === "ether_dew");
+    expect(ether?.label).toBe("灵露");
+    expect(ether?.detail ?? "").toMatch(/回复灵力/);
+    expect(ether?.detail ?? "").not.toMatch(/放进囊中/);
+    expect(controller.battleView()?.commands.find((row) => row.id === "bag")?.lockedReason).toBeNull();
+
+    controller.execute("bag.confirm", { id: "ether_dew" });
+
+    expect(controller.snapshot().run.bag.ether_dew ?? 0).toBe(0);
+    expect(controller.battleView()?.log ?? controller.progressView("summary").note ?? "").toMatch(/灵露/);
   });
 
   it("takes exactly the boon the player picked", () => {
@@ -344,6 +378,9 @@ describe("RunController arts flow (B3 #3, #6)", () => {
 
     const after = controller.overlaysView().arts.find((row) => row.id === picked.id);
     expect(after === undefined || after.detail !== picked.detail || controller.phase() !== "battle").toBe(true);
+    if (controller.phase() === "battle" && controller.waitingFor() !== "target") {
+      expect(controller.battleView()?.log ?? "").toMatch(/掉|倒下|克制|受制/);
+    }
   });
 
   it("arts.confirm with nothing picked does nothing", () => {

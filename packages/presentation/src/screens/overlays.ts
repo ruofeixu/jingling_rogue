@@ -88,6 +88,37 @@ export interface OverlayModelInput {
   readonly reason?: string;
 }
 
+function confirmVerb(kind: OverlayKind, name: string): string {
+  if (kind === "arts") {
+    return `使出${name}`;
+  }
+  if (kind === "catch") {
+    return `投出${name}`;
+  }
+  if (kind === "target") {
+    return `打${name}`;
+  }
+  if (kind === "switch") {
+    return `换上${name}`;
+  }
+  if (kind === "bag") {
+    return `使用${name}`;
+  }
+  if (kind === "party") {
+    return `换上${name}`;
+  }
+  return name;
+}
+
+/** 打开列表时先选中能用的一项。术法优先选写着「克制」的那式，这样确认钮一进来就能点。 */
+export function preferOverlayId(
+  items: readonly { id: string; detail: string; lockedReason: string | null }[],
+): string | null {
+  const open = items.filter((item) => !item.lockedReason);
+  const strong = open.find((item) => item.detail.includes("克制"));
+  return (strong ?? open[0])?.id ?? null;
+}
+
 export function buildOverlayModel(input: OverlayModelInput): ScreenModel {
   const spec = SPECS[input.kind];
   if (!spec) {
@@ -111,6 +142,11 @@ export function buildOverlayModel(input: OverlayModelInput): ScreenModel {
           ? selected.lockedReason
           : null;
 
+  const confirmLabel =
+    selected && !selected.lockedReason
+      ? confirmVerb(input.kind, selected.label)
+      : spec.primaryLabel;
+
   return buildStateModel({
     screenId: spec.screenId,
     state: input.state,
@@ -119,7 +155,7 @@ export function buildOverlayModel(input: OverlayModelInput): ScreenModel {
     emptyHint: input.state === "empty" ? spec.emptyHint : undefined,
     primaryAction: {
       id: `${spec.pickAction}.confirm`,
-      label: spec.primaryLabel,
+      label: confirmLabel,
       ...(block ? { enabled: false, disabledReason: block } : {}),
     },
     // 取消永远可用：即使列表为空也能退出弹层。收契页另有「放过」，战后不收也能继续赶路。

@@ -17,7 +17,8 @@
 import { ClassicSlice } from "./classic-slice.ts";
 import { openBattle, applyBattleEnd } from "../sim/run-sim.ts";
 import type { PartyBattle, BattleCommand } from "../combat/party-battle.ts";
-import { emptyAccount, type AccountProgress, type RunSession } from "./run-session.ts";
+import type { Affinity } from "../tables/types.ts";
+import { emptyAccount, battleBagCount, type AccountProgress, type RunSession } from "./run-session.ts";
 import type { RunMode } from "./modes/types.ts";
 import { encodeRun, decodeRun, encodeAccount, decodeAccount } from "../save/codec.ts";
 import {
@@ -33,7 +34,8 @@ import {
 /** 发货入口的自动存档槽：每局都写这里（界面显示为"槽1 • 当前旅途"）。 */
 export const CURRENT_RUN_SLOT = 0;
 import { stockForWave, rerollCost } from "../shop/shop.ts";
-import { formatBoonHint } from "../ui/copy.ts";
+import { formatBoonHint, formatBoonTaken, formatEncounterHint, formatSealResult, formatStrike } from "../ui/copy.ts";
+import { getArt } from "../tables/load-tables.ts";
 import { hatchEgg, hatchReady, redeemVoucher, useEggMachine, type EggMachineKind, type VoucherTier } from "../meta/eggs.ts";
 import { utcDateStamp } from "./modes/daily.ts";
 import { toggleSetting } from "../meta/settings.ts";
@@ -115,7 +117,7 @@ export class RunController {
     });
     this.slice.beginWave();
     this.battle = openBattle(this.slice);
-    this.log = "遭遇开始。";
+    this.noteEncounter("遭遇开始。");
     this.committed = false;
     this.commits = 0;
     this.forcedWin = null;
@@ -174,11 +176,20 @@ export class RunController {
       case "switch.confirm":
         this.switchTo(payload.id ?? this.pendingSwitchId ?? "");
         return;
+      case "party.inspect":
+        return;
+      case "party.confirm": {
+        const id = payload.id ?? "";
+        if (id) {
+          this.switchTo(id);
+        }
+        return;
+      }
       case "bag.use":
         // 囊里只有灵露一种：选中只记录，使用由 bag.confirm 完成，避免一次点击用两瓶。
         return;
       case "bag.confirm":
-        this.useItem();
+        this.useItem(payload.id || "potion");
         return;
       case "target.pick":
         this.pendingTargetId = payload.id ?? null;
@@ -191,7 +202,7 @@ export class RunController {
         this.pendingSealTier = sealTierOf(payload.id);
         return;
       case "catch.confirm":
-        this.attemptCatch(this.pendingSealTier ?? 0);
+        this.attemptCatch(sealTierOf(payload.id) ?? this.pendingSealTier ?? 0);
         return;
       case "catch.skip":
         this.skipCatch();
@@ -265,11 +276,17 @@ export class RunController {
     if (!battle.active.artIds.includes(artId)) {
       throw new Error(`unknown art: ${artId}`);
     }
+    const foeHp = battle.foe.hp;
+    const allyHp = battle.active.hp;
+    const foeName = battle.foe.name;
+    const foeAffinities = battle.foe.affinities;
     this.applyBattle({ type: "art", artId, ...(targetId ? { targetId } : {}) });
-    this.log = this.battle?.waitingFor === "target" ? "选一个目标。" : "出术。";
-    if (this.battle?.waitingFor !== "target") {
-      this.pendingArtId = null;
+    if (this.battle?.waitingFor === "target") {
+      this.log = "选一个目标。";
+      return;
     }
+    this.pendingArtId = null;
+    this.log = this.strikeLine(artId, foeName, foeAffinities, foeHp, allyHp);
   }
 
   /** 多目标战里出术后，战斗在等目标：把选中的目标交给战斗。 */
@@ -282,10 +299,17 @@ export class RunController {
     if (index < 0) {
       return;
     }
+    const artId = this.pendingArtId;
+    const foeHp = battle.foe.hp;
+    const allyHp = battle.active.hp;
+    const foeName = battle.foe.name;
+    const foeAffinities = battle.foe.affinities;
     this.applyBattle({ type: "target", targetId: battle.foes[index].instanceId });
     this.pendingArtId = null;
     this.pendingTargetId = null;
-    this.log = "出术。";
+    this.log = artId
+      ? this.strikeLine(artId, foeName, foeAffinities, foeHp, allyHp)
+      : "出术。";
   }
 
   switchTo(id: string): void {
@@ -297,18 +321,33 @@ export class RunController {
     if (index < 0) {
       throw new Error(`unknown party member: ${id}`);
     }
+    const next = battle.party[index];
     this.applyBattle({ type: "switch", partyIndex: index });
     this.pendingSwitchId = null;
-    this.log = "换位。";
+    this.log = `换上${next.name}。`;
   }
 
-  useItem(): void {
+  useItem(itemId = "potion"): void {
     const battle = this.battle;
-    if (!battle || battle.waitingFor !== "command" || battle.potions <= 0) {
+    const slice = this.slice;
+    if (!battle || battle.waitingFor !== "command") {
       return;
     }
-    this.applyBattle({ type: "bag" });
-    this.log = "用了灵露。";
+    if (itemId === "potion") {
+      if (battle.potions <= 0) {
+        return;
+      }
+      this.applyBattle({ type: "bag" });
+      this.log = "用了小药。";
+      return;
+    }
+    if (!slice || (slice.run.bag[itemId] ?? 0) <= 0) {
+      return;
+    }
+    this.applyBattle({ type: "bag", itemId });
+    slice.run.bag[itemId] -= 1;
+    const name = loadTables().boons.find((boon) => boon.id === itemId)?.name ?? itemId;
+    this.log = `用了${name}。`;
   }
 
   flee(): void {
@@ -317,7 +356,11 @@ export class RunController {
       return;
     }
     this.applyBattle({ type: "run" });
-    this.log = "试图离开。";
+    const slice = this.slice;
+    if (slice?.phase === "battle") {
+      this.battle = openBattle(slice);
+      this.noteEncounter("离开了。它还在。");
+    }
   }
 
   /** 战后收契：扣一个所选档位的镇物再判定。没有库存时不动，留在收契相位。 */
@@ -332,8 +375,10 @@ export class RunController {
     }
     seals[tier] -= 1;
     this.pendingSealTier = null;
-    const { caught } = slice.attemptCatch(0);
-    this.log = caught ? "收契成功。" : "它挣脱了。";
+    const foeId = slice.encounter?.foeId;
+    const name = foeId ? getSpirit(foeId).name : "它";
+    const { caught, chance } = slice.attemptCatch(0, tier);
+    this.log = formatSealResult(name, caught, chance);
     this.syncPhase();
   }
 
@@ -386,7 +431,7 @@ export class RunController {
       return;
     }
     slice.takeBoon(offer.id);
-    this.log = `领了${offer.name}。`;
+    this.log = formatBoonTaken(offer.name, formatBoonHint(offer.kind, offer.value));
     this.afterAdvance();
   }
 
@@ -413,7 +458,12 @@ export class RunController {
       slice.buyStock(id);
     } catch {
       // 钱不够或卖光：界面会禁用，误点不能把游戏打崩。
+      return;
     }
+    const stock = stockForWave(slice.run.wave).find((item) => item.id === id);
+    const row = loadTables().boons.find((boon) => boon.id === id);
+    const name = stock?.name ?? row?.name ?? id;
+    this.log = row ? `买了${name}。${formatBoonHint(row.kind, row.value)}` : `买了${name}。`;
   }
 
   /** 大厅设置：没有进行中的局时也改账号。 */
@@ -552,13 +602,65 @@ export class RunController {
     this.afterAdvance();
   }
 
+  private strikeLine(
+    artId: string,
+    foeName: string,
+    foeAffinities: readonly Affinity[],
+    foeHpBefore: number,
+    allyHpBefore: number,
+  ): string {
+    let artName = "这一式";
+    let artAffinity: Affinity = "flame";
+    try {
+      const row = getArt(artId);
+      artName = row.name;
+      artAffinity = row.affinity;
+    } catch {
+      // 表里没有的术式仍报掉血。
+    }
+    const foeHp = this.battle ? this.battle.foe.hp : 0;
+    const allyHp = this.battle ? this.battle.active.hp : allyHpBefore;
+    return formatStrike({
+      artName,
+      artAffinity,
+      foeAffinities,
+      foeName,
+      dealt: Math.max(0, foeHpBefore - foeHp),
+      foeDown: foeHp <= 0,
+      taken: Math.max(0, allyHpBefore - allyHp),
+    });
+  }
+
+  /** 开战一句：对手的灵性，以及手上哪一式克制。 */
+  private noteEncounter(prefix: string): void {
+    const battle = this.battle;
+    if (!battle) {
+      this.log = prefix;
+      return;
+    }
+    const arts = battle.active.artIds.flatMap((id) => {
+      try {
+        const row = getArt(id);
+        return [{ name: row.name, affinity: row.affinity }];
+      } catch {
+        return [];
+      }
+    });
+    this.log = formatEncounterHint({
+      prefix,
+      foeName: battle.foe.name,
+      foeAffinities: battle.foe.affinities,
+      arts,
+    });
+  }
+
   /** 奖励/机缘结束后，若回到 battle 相位就开下一场。 */
   private afterAdvance(): void {
     const slice = this.requireSlice();
     if (slice.phase === "battle") {
       slice.beginWave();
       this.battle = openBattle(slice);
-      this.log = "新的一波。";
+      this.noteEncounter("新的一波。");
       this.persistRun();
     }
     this.syncPhase();
@@ -757,6 +859,7 @@ export class RunController {
         foe: this.battle.foe,
         party: this.battle.party,
         potions: this.battle.potions,
+        bagCount: battleBagCount(this.requireSlice().run.bag),
         kind: this.battle.kind,
       } as never,
       this.requireSlice().run as never,
@@ -782,8 +885,9 @@ export class RunController {
       active: battle.active,
       party: battle.party,
       foes: battle.foes,
-      potions: battle.potions,
-      seals: battle.seals,
+        potions: battle.potions,
+        bagItems: this.slice?.run.bag,
+        seals: battle.seals,
       activeIndex: battle.activeIndex,
     } as never);
   }
@@ -795,7 +899,16 @@ export class RunController {
     }
     // 商店定价来自真实 stock 表；只列当前波次实际在售的条目。
     const stock = kind === "shop" || kind === "summary" ? stockForWave(slice.run.wave) : [];
-    const shop = stock.map((item) => ({ id: item.id, name: item.name, cost: item.cost }));
+    const boons = loadTables().boons;
+    const shop = stock.map((item) => {
+      const row = boons.find((boon) => boon.id === item.id);
+      return {
+        id: item.id,
+        name: item.name,
+        cost: item.cost,
+        ...(row ? { hint: formatBoonHint(row.kind, row.value) } : {}),
+      };
+    });
     const realms = loadTables().realms;
     const nodes = slice.realmChoices.map((realmId) => ({
       id: realmId,
@@ -815,6 +928,11 @@ export class RunController {
           }))
         : [];
     const shopState = slice.shop;
+    const rewardHint =
+      kind === "summary" && slice.phase === "boon" && slice.boonChoices.length > 0
+        ? "点一项带走，下一仗更好打。"
+        : "";
+    const note = [kind === "summary" ? this.log : "", rewardHint].filter((part) => part.length > 0).join(" ");
     return selectRunProgress({
       gold: slice.run.gold,
       wave: slice.run.wave,
@@ -831,6 +949,7 @@ export class RunController {
               shopState.lock ? shopState.offers.map((row) => row.tier) : undefined,
             )
           : 0,
+      ...(note ? { note } : {}),
       ...(kind === "omen" && omen ? { note: `${omen.name}。${omen.body}` } : {}),
     });
   }

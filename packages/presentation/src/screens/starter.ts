@@ -3,6 +3,7 @@
  * 资源状态（立绘 ready/loading/error）由壳层注入；presentation 不读资源。
  */
 import type { StarterView } from "@jingling/core";
+import { formatAffinityRule } from "@jingling/core";
 import { buildStateModel, type StateId } from "../states.ts";
 import type { ScreenActionInput, ScreenModel } from "../screen-model.ts";
 
@@ -65,7 +66,7 @@ export function buildStarterModel(input: StarterModelInput): StarterScreenModel 
   const lines = [
     selected ? `选中 ${selected.name}` : "未选中",
     selected ? `费用 ${selected.cost}` : "费用 —",
-    selected ? `属 ${selected.affinities.join("、")}` : "属 —",
+    selected ? `属 ${selected.affinities.join("、")}，${formatAffinityRule(selected.affinities)}` : "属 —",
     relic ? `契印 ${relic.name}` : "契印 —",
   ];
 

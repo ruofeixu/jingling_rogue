@@ -14,6 +14,7 @@
     "sync:vendor": "uv run --project tools python tools/sync_vendor.py",
     "test:py": "uv run --directory tools --extra dev pytest && uv run --directory server --extra dev pytest",
     "check:forbidden": "uv run --project tools python tools/check_forbidden.py",
+    "check:app-tsc": "uv run --project tools python tools/check_app_tsc.py",
     "validate:game": "node game/scripts/validate-templates.mjs",
     "validate:catalog": "uv run --project tools python tools/validate_catalog.py",
     "check:pack": "uv run --project tools python tools/check_main_pack.py",

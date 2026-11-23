@@ -1,0 +1,27 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "experimentalDecorators": true,
+    "forceConsistentCasingInFileNames": true,
+    "allowImportingTsExtensions": true,
+    "baseUrl": ".",
+    "paths": {
+      "@jingling/core": ["../../packages/core/src/index.ts"],
+      "@jingling/presentation": ["../../packages/presentation/src/index.ts"]
+    },
+    "types": [
+      "../../temp/declarations/cc.custom-macro",
+      "../../temp/declarations/cc",
+      "../../temp/declarations/jsb",
+      "../../temp/declarations/cc.env"
+    ]
+  },
+  "include": ["runtime.d.ts", "work/app/**/*.ts", "work/vendor/**/*.ts"]
+}

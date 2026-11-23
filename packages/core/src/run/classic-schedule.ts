@@ -62,12 +62,13 @@ export function foeEncounterLevel(wave: number): number {
   return Math.max(1, level - 12);
 }
 
+/** 前二十波把克制收一点，避免一只打错就秒杀；仍要让选对的那一式明显更疼。 */
 export function earlyAffinityClamp(wave: number): { min: number; max: number } | undefined {
   if (wave <= 10) {
-    return { min: 0.9, max: 1.1 };
+    return { min: 0.75, max: 1.5 };
   }
   if (wave <= 20) {
-    return { min: 0.8, max: 1.25 };
+    return { min: 0.6, max: 1.75 };
   }
   return undefined;
 }

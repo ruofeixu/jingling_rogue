@@ -122,6 +122,9 @@ describe("outcome models", () => {
     expect(
       buildOutcomeModel({ kind: "defeat", state: "normal", view: lost }).lines[0],
     ).toMatch(/到此为止/);
+    const lostModel = buildOutcomeModel({ kind: "defeat", state: "normal", view: lost });
+    expect(lostModel.secondaryActions.find((action) => action.id === "outcome.lobby")?.label).toBe("回厅再来");
+    expect(lostModel.reason).toMatch(/再开一局/);
   });
 
   it("supports the five canonical states", () => {

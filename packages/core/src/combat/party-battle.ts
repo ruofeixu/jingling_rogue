@@ -12,6 +12,7 @@ import { pickTarget, speedOrder } from "./side.ts";
 import { enterForm, tickForm, type CombatForm } from "./form-change.ts";
 import { trySeal, SEAL_TIERS, speciesCatchRate } from "../catch/seal.ts";
 import { getArt, getSpirit } from "../tables/load-tables.ts";
+import { applyBattleBagEffect } from "../run/run-session.ts";
 import type { Affinity } from "../tables/types.ts";
 
 export type BattleKind = "wild" | "trainer";
@@ -23,7 +24,7 @@ export type BattleCommand =
   | { type: "target"; targetId: string }
   | { type: "form"; form: Exclude<CombatForm, "none">; affinity?: Affinity }
   | { type: "switch"; partyIndex: number }
-  | { type: "bag" }
+  | { type: "bag"; itemId?: string }
   | { type: "run" }
   | { type: "seal"; tier: number };
 
@@ -189,7 +190,7 @@ export function startPartyBattle(opts: {
           throw new Error("no seal");
         }
       }
-      if (command.type === "bag" && battle.potions <= 0) {
+      if (command.type === "bag" && (command.itemId ?? "potion") === "potion" && battle.potions <= 0) {
         throw new Error("bag empty");
       }
       if (command.type === "form" && !battle.formKeys.includes(command.form)) {
@@ -338,6 +339,11 @@ export function startPartyBattle(opts: {
       return;
     }
     if (command.type === "bag") {
+      if (command.itemId && command.itemId !== "potion") {
+        applyBattleBagEffect(battle.active, command.itemId);
+        foeTurn();
+        return;
+      }
       battle.potions -= 1;
       const heal = Math.max(20, Math.floor(battle.active.maxHp * 0.1));
       battle.active.hp = Math.min(battle.active.maxHp, battle.active.hp + heal);

@@ -21,6 +21,8 @@ export interface StarterRenderOptions {
   readonly onAction?: (actionId: string) => void;
   /** 立绘 SpriteFrame 由壳层按 id 提供；缺失时只画卡片不画图，不做烘焙垫底。 */
   readonly frames?: Readonly<Record<string, SpriteFrame>>;
+  /** 分包或贴图加载失败时通知壳层，用来显示「立绘载入失败」。 */
+  readonly onArtFail?: () => void;
 }
 
 interface StarterMountModel extends ScreenModel {
@@ -113,7 +115,7 @@ export class StarterScreen {
         const fitted = portraitFit(boxW, boxH, imgW, imgH);
         artHolder.getComponent(UITransform)?.setContentSize(fitted.width, fitted.height);
       } else {
-        attachPortraitSprite(artHolder, spiritId, boxW, boxH);
+        attachPortraitSprite(artHolder, spiritId, boxW, boxH, () => opts.onArtFail?.());
       }
 
       makeButton(
@@ -129,6 +131,15 @@ export class StarterScreen {
         },
         action.enabled && opts.onAction ? () => opts.onAction?.(action.id) : undefined,
       );
+      // 名字条才是按钮。立绘盖在上面，不接点击的话点图没有反应。
+      if (action.enabled && opts.onAction && boxW >= 44 && boxH >= 44) {
+        const hit = new Node("art-hit");
+        hit.layer = card.layer;
+        card.addChild(hit);
+        hit.addComponent(UITransform).setContentSize(boxW, boxH);
+        hit.setPosition(artSlot.x - slot.x, artSlot.y - slot.y, 0);
+        hit.on(Node.EventType.TOUCH_END, () => opts.onAction?.(action.id), hit);
+      }
     });
 
     const detail = makePanel(root, {
@@ -138,7 +149,7 @@ export class StarterScreen {
       width: layout.detail.width,
       height: layout.detail.height,
     });
-    // 详情四项排成两列两行：第一行名字和费用，第二行灵性和契印。叠成四行会撑出面板。
+    // 详情四项两列两行。克制写在「属」那一格，避免再加一行撑出面板。
     const detailLines = [...(model.reason ? [model.reason] : []), ...model.lines];
     const lineH = TYPE.body * scale * TYPE.lineHeightRatio;
     const colW = (layout.detail.width - SPACE.lg * 3) / 2;

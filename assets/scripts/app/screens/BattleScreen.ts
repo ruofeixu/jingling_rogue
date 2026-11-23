@@ -9,6 +9,7 @@ import {
   buildResponsiveFrame,
   hpRatio,
   hpTone,
+  inkToneForAffinity,
   motionDurationMs,
   type ScreenModel,
   type Viewport,
@@ -36,6 +37,8 @@ export interface BattleRenderOptions {
   readonly panel?: {
     readonly model: ScreenModel;
     readonly selectedId: string | null;
+    /** 当前选中术的灵性 id，出术起手溅墨用。 */
+    readonly affinity?: string;
   };
   /** 设置「伤害数字」关掉时不飘字。缺省显示。 */
   readonly showDamage?: boolean;
@@ -50,6 +53,8 @@ interface Plate {
   readonly hp: number;
   readonly maxHp: number;
   readonly status: string;
+  readonly affinity: string;
+  readonly rule: string;
 }
 
 /** ScreenModel 加上战斗名牌。渲染层只读这些字段，不从文案里拆血量。 */
@@ -76,7 +81,10 @@ export class BattleScreen {
   private readonly ratioStates: RatioState[] = [];
   private showDamage = true;
   private battleSpeed = 1;
+  /** 这一下打在对手身上时，飘字要带上克制或受制。 */
+  private hitWord: "" | "克制" | "受制" = "";
   private textScale = 1;
+  private allyArt: Node | null = null;
 
   mount(parent: Node, model: BattleMountModel, opts: BattleRenderOptions): Node {
     this.unmount();
@@ -113,10 +121,22 @@ export class BattleScreen {
     // 敌方在右上要朝左看我方，我方在左下要朝右看敌方；立绘本身朝向不一，按清单决定翻不翻。
     const flipFoe = !portraitFacesLeft(model.plates.foe.spiritId);
     const flipAlly = portraitFacesLeft(model.plates.ally.spiritId);
-    this.placeFighter(root, "foe", model.plates.foe, layout.foeArt, layout.foePlate, flipFoe, scale, reduceMotion);
+    const logText = opts.panel ? "" : (model.reason ?? logLine(model.lines));
+    this.hitWord = hitWord(logText);
+    const foeTap = plateTapAction(model, opts.panel);
+    this.placeFighter(
+      root,
+      "foe",
+      model.plates.foe,
+      layout.foeArt,
+      layout.foePlate,
+      flipFoe,
+      scale,
+      reduceMotion,
+      foeTap && opts.onAction ? () => opts.onAction?.(foeTap) : undefined,
+    );
     this.placeFighter(root, "ally", model.plates.ally, layout.allyArt, layout.allyPlate, flipAlly, scale, reduceMotion);
 
-    const logText = opts.panel ? "" : (model.reason ?? logLine(model.lines));
     if (logText) {
       const log = makePanel(root, {
         name: "log",
@@ -140,7 +160,7 @@ export class BattleScreen {
     mountItemStrip(root, { frame, items: model.items, textScale: scale, layout });
 
     if (opts.panel) {
-      this.mountPanel(root, opts.panel, frame, scale, opts.onAction);
+      this.mountPanel(root, opts.panel, frame, scale, opts.onAction, reduceMotion);
     }
 
     const actions = opts.panel
@@ -191,7 +211,8 @@ export class BattleScreen {
     panel: NonNullable<BattleRenderOptions["panel"]>,
     frame: ReturnType<typeof buildResponsiveFrame>,
     scale: number,
-    onAction?: (actionId: string) => void,
+    onAction: ((actionId: string) => void) | undefined,
+    reduceMotion: boolean,
   ): void {
     const model = panel.model;
     const confirm = model.primaryAction;
@@ -249,7 +270,23 @@ export class BattleScreen {
           primary: index === 0 && confirm !== null && action.enabled,
           textScale: scale,
         },
-        action.enabled && onAction ? () => onAction(action.id) : undefined,
+        action.enabled && onAction
+          ? () => {
+              if (action.id === "arts.pick.confirm" && panel.affinity && !reduceMotion) {
+                const holder = this.allyArt;
+                const holderSize = holder?.getComponent(UITransform)?.contentSize;
+                if (holder?.parent && holderSize) {
+                  playInkSplash(holder.parent, {
+                    x: holder.position.x,
+                    y: holder.position.y,
+                    size: Math.max(holderSize.width, holderSize.height) * 0.8,
+                    tone: inkToneForAffinity(panel.affinity),
+                  });
+                }
+              }
+              onAction(action.id);
+            }
+          : undefined,
       );
     });
   }
@@ -259,6 +296,7 @@ export class BattleScreen {
       Tween.stopAllByTarget(state);
     }
     this.ratioStates.length = 0;
+    this.allyArt = null;
     if (!this.root) {
       return;
     }
@@ -280,6 +318,7 @@ export class BattleScreen {
     flip: boolean,
     scale: number,
     reduceMotion: boolean,
+    onTap?: () => void,
   ): void {
     const holder = new Node(`${side}-art`);
     holder.layer = root.layer;
@@ -290,6 +329,9 @@ export class BattleScreen {
       holder.setScale(-1, 1, 1);
     }
     attachPortraitSprite(holder, plate.spiritId, art.width, art.height);
+    if (side === "ally") {
+      this.allyArt = holder;
+    }
 
     const panel = makePanel(root, {
       name: `${side}-plate`,
@@ -299,36 +341,56 @@ export class BattleScreen {
       width: nameplate.width,
       height: nameplate.height,
     });
-    const title = plate.status === "常态" ? `${plate.name}  Lv ${plate.level}` : `${plate.name}  Lv ${plate.level}  ${plate.status}`;
+    const title = [plate.name, plate.affinity, `Lv ${plate.level}`, plate.status === "常态" ? "" : plate.status]
+      .filter((part) => part.length > 0)
+      .join("  ");
+    const rule = plate.rule;
+    const titleY = rule ? nameplate.height / 2 - SPACE.lg - SPACE.xs : nameplate.height / 2 - SPACE.lg;
     addLabel(panel, {
       text: title,
       x: 0,
-      y: nameplate.height / 2 - SPACE.lg,
+      y: titleY,
       width: nameplate.width - SPACE.md,
       fontSize: TYPE.body * scale,
       tone: "ink",
     });
+    if (rule) {
+      addLabel(panel, {
+        text: rule,
+        x: 0,
+        y: titleY - SPACE.xl,
+        width: nameplate.width - SPACE.md,
+        fontSize: TYPE.caption * scale,
+        tone: "muted",
+      });
+    }
 
     const numberWidth = SPACE.xl * 2;
     const barWidth = nameplate.width - SPACE.lg * 2 - numberWidth;
     const ratio = hpRatio(plate.hp, plate.maxHp);
+    const barY = rule ? -SPACE.xl - SPACE.xs : -SPACE.sm;
+    const barH = rule ? SPACE.md : SPACE.lg;
     const bar = makeHpBar(panel, {
       x: -numberWidth / 2,
-      y: -SPACE.sm,
+      y: barY,
       width: barWidth,
-      height: SPACE.lg,
+      height: barH,
       ratio,
       tone: hpTone(side, ratio),
     });
     addLabel(panel, {
       text: `${plate.hp}/${plate.maxHp}`,
       x: nameplate.width / 2 - SPACE.md - numberWidth / 2,
-      y: -SPACE.sm,
+      y: barY,
       width: numberWidth,
       fontSize: TYPE.caption * scale,
       tone: "muted",
     });
     this.animateRatio(`${side}:${plate.spiritId}`, bar, ratio, side, reduceMotion, holder, plate.maxHp);
+    if (onTap && plate.status !== "倒下") {
+      holder.on(Node.EventType.TOUCH_END, () => onTap(), holder);
+      panel.on(Node.EventType.TOUCH_END, () => onTap(), panel);
+    }
   }
 
   private animateRatio(
@@ -356,6 +418,9 @@ export class BattleScreen {
       .start();
 
     if (ratio < from) {
+      if (!reduceMotion) {
+        bar.flashTrail(from, ratio);
+      }
       // 掉血时在立绘上溅一团墨（我方受伤用朱砂，敌方用浓墨）；「减少动效」下不播，没有 shader 素材时只剩闪白。
       const holderSize = art.getComponent(UITransform)?.contentSize;
       if (!reduceMotion && art.parent && holderSize) {
@@ -368,13 +433,14 @@ export class BattleScreen {
       }
       if (this.showDamage && art.parent) {
         const lost = Math.max(1, Math.round((from - ratio) * maxHp));
+        const word = side === "foe" ? this.hitWord : "";
         const mark = addLabel(art.parent, {
-          text: `-${lost}`,
+          text: word ? `${word} -${lost}` : `-${lost}`,
           x: art.position.x,
           y: art.position.y + SPACE.xl,
-          width: SPACE.xl * 2,
+          width: word ? SPACE.xl * 5 : SPACE.xl * 2,
           fontSize: TYPE.body * this.textScale,
-          tone: side === "ally" ? "accent" : "ink",
+          tone: word === "克制" || side === "ally" ? "accent" : "ink",
         });
         const fade = mark.addComponent(UIOpacity);
         fade.opacity = 255;
@@ -396,6 +462,20 @@ export class BattleScreen {
   }
 }
 
+function plateTapAction(model: ScreenModel, panel: BattleRenderOptions["panel"]): string | null {
+  if (panel) {
+    if (panel.model.screenId !== "arts" && panel.model.screenId !== "target") {
+      return null;
+    }
+    const confirm = panel.model.primaryAction;
+    return confirm?.enabled ? confirm.id : null;
+  }
+  const art = model.primaryAction?.id === "battle.art"
+    ? model.primaryAction
+    : model.secondaryActions.find((action) => action.id === "battle.art");
+  return art?.enabled ? art.id : null;
+}
+
 function headerText(lines: readonly string[]): string {
   const wave = lines.find((line) => line.startsWith("第")) ?? "";
   const gold = lines.find((line) => line.startsWith("金")) ?? "";
@@ -408,4 +488,14 @@ function logLine(lines: readonly string[]): string {
   return lines
     .filter((line) => !reserved.some((prefix) => line.startsWith(prefix)))
     .join(" ");
+}
+
+function hitWord(log: string): "" | "克制" | "受制" {
+  if (log.includes("克制")) {
+    return "克制";
+  }
+  if (log.includes("受制")) {
+    return "受制";
+  }
+  return "";
 }

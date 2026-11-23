@@ -13,6 +13,10 @@ export interface PlateModel {
   readonly hp: number;
   readonly maxHp: number;
   readonly status: string;
+  /** 中文灵性，多种用间隔号连起来。没有则空串。 */
+  readonly affinity: string;
+  /** 克谁、怕谁。没有则空串。 */
+  readonly rule: string;
 }
 
 export interface BattleScreenModel extends ScreenModel {
@@ -53,11 +57,15 @@ function plateModel(plate: NameplateView): PlateModel {
     hp: plate.hp,
     maxHp: plate.maxHp,
     status: plateStatus(plate),
+    affinity: plate.affinities.join("·"),
+    rule: plate.rule,
   });
 }
 
 function plateLine(prefix: string, plate: NameplateView): string {
-  return `${prefix} ${plate.name} Lv ${plate.level} ${plate.hp}/${plate.maxHp} ${plateStatus(plate)}`;
+  const aff = plate.affinities.length > 0 ? ` ${plate.affinities.join("·")}` : "";
+  const rule = plate.rule ? ` ${plate.rule}` : "";
+  return `${prefix} ${plate.name}${aff}${rule} Lv ${plate.level} ${plate.hp}/${plate.maxHp} ${plateStatus(plate)}`;
 }
 
 export function buildBattleModel(input: BattleModelInput): BattleScreenModel {

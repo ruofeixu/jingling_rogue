@@ -12,9 +12,11 @@ import {
   type AccountProgress,
 } from "../run/run-session.ts";
 import { SETTINGS_TABS, type SettingsTab } from "../meta/settings.ts";
-import { GLOSSARY, boonKindLabel, formatAilment, formatBoonHint, formatEggTier } from "./copy.ts";
+import { GLOSSARY, boonKindLabel, formatAffinityRule, formatAilment, formatBoonHint, formatEggTier, formatMatchWord } from "./copy.ts";
 import { AFFINITY_CN } from "./layout.ts";
 import { getSpirit, loadTables } from "../tables/load-tables.ts";
+import { affinityMod } from "../combat/damage.ts";
+import type { Affinity } from "../tables/types.ts";
 import { currentCost } from "../meta/candy.ts";
 import { listRelics, offerRelics, pickStartRelic } from "../meta/relics.ts";
 
@@ -300,6 +302,10 @@ export interface NameplateView {
   readonly maxHp: number;
   readonly down: boolean;
   readonly ailment: string | null;
+  /** 中文灵性，如「炎」。没有就空数组。 */
+  readonly affinities: readonly string[];
+  /** 克谁、怕谁。没有灵性时为空串。 */
+  readonly rule: string;
 }
 
 export interface BattleCommandView {
@@ -334,10 +340,29 @@ export interface BattleView {
 }
 
 interface BattleLike {
-  readonly active: { id: string; name: string; level: number; hp: number; maxHp: number; ailment: unknown; artIds: string[] };
-  readonly foe: { id: string; name: string; level: number; hp: number; maxHp: number; ailment: unknown };
+  readonly active: {
+    id: string;
+    name: string;
+    level: number;
+    hp: number;
+    maxHp: number;
+    ailment: unknown;
+    artIds: string[];
+    affinities?: readonly string[];
+  };
+  readonly foe: {
+    id: string;
+    name: string;
+    level: number;
+    hp: number;
+    maxHp: number;
+    ailment: unknown;
+    affinities?: readonly string[];
+  };
   readonly party: readonly { hp: number }[];
   readonly potions: number;
+  /** 囊中可在战斗里用的件数，不含小药。 */
+  readonly bagCount?: number;
   /** 对手种类；与训练者交手时不能走。缺省视为野战。 */
   readonly kind?: string;
 }
@@ -379,7 +404,15 @@ function itemRows(
   });
 }
 
+function affinityNames(ids: readonly string[] | undefined): string[] {
+  if (!ids) {
+    return [];
+  }
+  return ids.filter((id): id is Affinity => id in AFFINITY_CN).map((id) => AFFINITY_CN[id]);
+}
+
 function nameplate(entity: BattleLike["active"] | BattleLike["foe"]): NameplateView {
+  const affinities = affinityNames(entity.affinities);
   return {
     id: entity.id,
     name: entity.name,
@@ -388,6 +421,8 @@ function nameplate(entity: BattleLike["active"] | BattleLike["foe"]): NameplateV
     maxHp: entity.maxHp,
     down: entity.hp <= 0,
     ailment: formatAilment(entity.ailment),
+    affinities,
+    rule: affinities.length > 0 ? formatAffinityRule(affinities) : "",
   };
 }
 
@@ -396,7 +431,7 @@ export function selectBattle(battle: BattleLike, run: RunLike, log = ""): Battle
   const commands: BattleCommandView[] = [
     {
       id: "art",
-      label: "术",
+      label: "出招",
       lockedReason: battle.active.artIds.length > 0 ? null : "没有可用的术",
     },
     {
@@ -406,10 +441,10 @@ export function selectBattle(battle: BattleLike, run: RunLike, log = ""): Battle
     },
     {
       id: "bag",
-      label: "囊",
-      lockedReason: battle.potions > 0 ? null : "囊里没有东西",
+      label: "用药",
+      lockedReason: battle.potions > 0 || (battle.bagCount ?? 0) > 0 ? null : "囊里没有东西",
     },
-    { id: "flee", label: "走", lockedReason: battle.kind === "trainer" ? "对手拦着不让走" : null },
+    { id: "flee", label: "离开", lockedReason: battle.kind === "trainer" ? "对手拦着不让走" : null },
   ];
 
   return freeze({
@@ -434,6 +469,8 @@ export interface OverlayItemView {
   readonly label: string;
   readonly detail: string;
   readonly lockedReason: string | null;
+  /** 术法才有：表里的灵性 id（flame/tide/…），给起手墨色用。 */
+  readonly affinity?: string;
 }
 
 export interface BattleOverlaysView {
@@ -454,6 +491,7 @@ interface OverlaySourceEntity {
   readonly maxHp: number;
   readonly artIds?: readonly string[];
   readonly focusLeft?: Readonly<Record<string, number>>;
+  readonly affinities?: readonly string[];
 }
 
 interface OverlaySource {
@@ -461,6 +499,7 @@ interface OverlaySource {
   readonly party: readonly OverlaySourceEntity[];
   readonly foes: readonly OverlaySourceEntity[];
   readonly potions: number;
+  readonly bagItems?: Readonly<Record<string, number>>;
   readonly seals: readonly number[];
   readonly activeIndex: number;
 }
@@ -468,19 +507,50 @@ interface OverlaySource {
 const SEAL_NAMES = ["凡印", "上印", "特印", "金印", "玄印"] as const;
 
 /** 术法显示名取表；表里没有（如测试夹具的占位 id）时回退到 id，不抛错。 */
-function artLabel(artId: string): string {
-  return loadTables().arts.find((row) => row.id === artId)?.name ?? artId;
+function artRow(artId: string) {
+  return loadTables().arts.find((row) => row.id === artId);
+}
+
+function livingFoeMatch(affinity: Affinity, foes: readonly OverlaySourceEntity[]): string | null {
+  const living = foes.filter((foe) => foe.hp > 0 && (foe.affinities?.length ?? 0) > 0);
+  if (living.length === 0) {
+    return null;
+  }
+  const chart = loadTables().typeChart;
+  const words = living.map((foe) =>
+    formatMatchWord(affinityMod(affinity, foe.affinities as Affinity[], chart)),
+  );
+  return new Set(words).size === 1 ? words[0]! : "看目标";
+}
+
+function unitDetail(entity: OverlaySourceEntity): string {
+  const aff = affinityNames(entity.affinities).join("·");
+  const head = aff ? `${aff} ` : "";
+  return `${head}Lv ${entity.level} ${entity.hp}/${entity.maxHp}`;
 }
 
 export function selectBattleOverlays(source: OverlaySource): BattleOverlaysView {
   const arts = (source.active.artIds ?? []).map((artId) => {
+    const row = artRow(artId);
     const left = source.active.focusLeft?.[artId];
     const exhausted = typeof left === "number" && left <= 0;
+    const tags: string[] = [];
+    if (row?.affinity) {
+      tags.push(AFFINITY_CN[row.affinity]);
+      const match = livingFoeMatch(row.affinity, source.foes);
+      if (match) {
+        tags.push(match);
+      }
+    }
+    if (typeof left === "number") {
+      tags.push(`余 ${left}`);
+    }
     return {
       id: artId,
-      label: artLabel(artId),
-      detail: typeof left === "number" ? `余 ${left}` : "",
+      label: row?.name ?? artId,
+      detail: tags.join(" "),
       lockedReason: exhausted ? "这一式已经用尽" : null,
+      ...(row?.affinity ? { affinity: row.affinity } : {}),
     };
   });
 
@@ -490,30 +560,44 @@ export function selectBattleOverlays(source: OverlaySource): BattleOverlaysView 
     .map(({ member, index }) => ({
       id: member.instanceId ?? `${member.id}-${index}`,
       label: member.name,
-      detail: `Lv ${member.level} ${member.hp}/${member.maxHp}`,
+      detail: unitDetail(member),
       lockedReason: member.hp <= 0 ? "已经倒下" : null,
     }));
 
   const party = source.party.map((member, index) => ({
     id: member.instanceId ?? `${member.id}-${index}`,
     label: member.name,
-    detail: `Lv ${member.level} ${member.hp}/${member.maxHp}`,
-    lockedReason: member.hp <= 0 ? "已经倒下" : null,
+    detail: unitDetail(member),
+    lockedReason: member.hp <= 0 ? "已经倒下" : index === source.activeIndex ? "正在上场" : null,
   }));
 
   const bag: OverlayItemView[] = [
     {
       id: "potion",
-      label: "灵露",
+      label: "小药",
       detail: `x${source.potions}`,
-      lockedReason: source.potions > 0 ? null : "囊里没有灵露",
+      lockedReason: source.potions > 0 ? null : "囊里没有小药",
     },
   ];
+  const boons = loadTables().boons;
+  for (const id of ["ether_dew", "cleanse_talisman", "focus_up", "focus_full"] as const) {
+    const count = source.bagItems?.[id] ?? 0;
+    if (count <= 0) {
+      continue;
+    }
+    const row = boons.find((boon) => boon.id === id);
+    bag.push({
+      id,
+      label: row?.name ?? id,
+      detail: `x${count} ${row ? formatBoonHint(row.kind, row.value, "bag") : ""}`.trim(),
+      lockedReason: null,
+    });
+  }
 
   const targets = source.foes.map((foe, index) => ({
     id: foe.instanceId ?? `${foe.id}-${index}`,
     label: foe.name,
-    detail: `Lv ${foe.level} ${foe.hp}/${foe.maxHp}`,
+    detail: unitDetail(foe),
     lockedReason: foe.hp <= 0 ? "已经倒下，不是合法目标" : null,
   }));
 
@@ -563,6 +647,7 @@ interface ShopEntrySource {
   readonly name: string;
   readonly cost: number;
   readonly soldOut?: boolean;
+  readonly hint?: string;
 }
 
 interface OfferSource {
@@ -609,7 +694,7 @@ export function selectRunProgress(source: RunProgressSource): RunProgressView {
     return {
       id: entry.id,
       label: entry.name,
-      detail: `${entry.cost} 钱`,
+      detail: entry.hint ? `${entry.cost} 钱 · ${entry.hint}` : `${entry.cost} 钱`,
       lockedReason: reason,
     };
   });

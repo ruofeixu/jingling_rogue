@@ -55,9 +55,25 @@ describe("battle screen model", () => {
       hp: 32,
       maxHp: 32,
       status: "常态",
+      affinity: "",
+      rule: "",
     });
     expect(model.plates.ally.spiritId).toBe("zao_li");
     expect(Object.isFrozen(model)).toBe(true);
+  });
+
+  it("puts the foe affinity on the nameplate when the battle knows it", () => {
+    const typed = selectBattle(
+      { ...battle, foe: { ...battle.foe, affinities: ["wood"] }, active: { ...battle.active, affinities: ["flame"] } },
+      run,
+    );
+    const model = buildBattleModel({ state: "normal", view: typed });
+
+    expect(model.plates.foe.affinity).toBe("木");
+    expect(model.plates.foe.rule).toContain("怕炎");
+    expect(model.plates.ally.affinity).toBe("炎");
+    expect(model.plates.ally.rule).toContain("克木");
+    expect(model.lines.join(" ")).toContain("灯蛾 木");
   });
 
   it("shows both nameplates with hp and level", () => {

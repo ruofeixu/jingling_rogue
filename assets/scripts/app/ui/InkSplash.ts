@@ -3,6 +3,17 @@ import { COLOR, INK_FX, type Rgb } from "../../vendor/jinglingPresentation";
 import { getWhiteFrame } from "./InkWash.ts";
 import { UiSkin } from "./UiSkin.ts";
 
+let reduceMotion = false;
+
+/** 壳层把账号「少动效」同步过来；溅墨和按钮墨点都读这里。 */
+export function setInkFxReduceMotion(on: boolean): void {
+  reduceMotion = on;
+}
+
+export function inkFxReduceMotion(): boolean {
+  return reduceMotion;
+}
+
 export interface InkSplashOptions {
   /** 溅墨中心（相对 parent）。 */
   readonly x: number;
@@ -12,10 +23,34 @@ export interface InkSplashOptions {
   /** 墨色令牌；缺省浓墨。 */
   readonly tone?: Rgb;
   readonly seed?: number;
+  /** 覆盖默认受击时长；按钮墨点用更短的 INK_FX.dotSeconds。 */
+  readonly seconds?: number;
+  /** 覆盖默认受击浓度。 */
+  readonly alpha?: number;
 }
 
 function toVec(token: Rgb, alpha: number): Vec4 {
   return new Vec4(token[0] / 255, token[1] / 255, token[2] / 255, alpha);
+}
+
+const live: Node[] = [];
+
+function dropSplash(node: Node): void {
+  const index = live.indexOf(node);
+  if (index >= 0) {
+    live.splice(index, 1);
+  }
+}
+
+function retainSplash(node: Node): void {
+  live.push(node);
+  while (live.length > INK_FX.maxLive) {
+    const oldest = live.shift();
+    if (oldest?.isValid) {
+      oldest.removeFromParent();
+      oldest.destroy();
+    }
+  }
 }
 
 /**
@@ -32,21 +67,25 @@ export function playInkSplash(parent: Node, opts: InkSplashOptions): Node | null
   node.layer = parent.layer;
   parent.addChild(node);
   node.setPosition(opts.x, opts.y, 0);
-  node.addComponent(UITransform).setContentSize(opts.size, opts.size);
+  const transform = node.addComponent(UITransform);
+  transform.setContentSize(opts.size, opts.size);
+  // 溅墨只是一层画，不能抢走底下按钮的点击。
+  transform.hitTest = () => false;
 
   const sprite = node.addComponent(Sprite);
   sprite.spriteFrame = getWhiteFrame();
   sprite.sizeMode = Sprite.SizeMode.CUSTOM;
   sprite.customMaterial = material;
-  node.getComponent(UITransform)?.setContentSize(opts.size, opts.size);
+  transform.setContentSize(opts.size, opts.size);
 
   const instance = sprite.getMaterialInstance(0);
   const seed = opts.seed ?? Math.floor(Math.random() * 1000);
   const apply = (progress: number): void => {
     instance?.setProperty("inkParams", new Vec4(progress, seed, 0, 0));
   };
-  instance?.setProperty("inkColor", toVec(opts.tone ?? COLOR.ink, INK_FX.splashAlpha));
+  instance?.setProperty("inkColor", toVec(opts.tone ?? COLOR.ink, opts.alpha ?? INK_FX.splashAlpha));
   apply(0);
+  retainSplash(node);
 
   const state = { progress: 0 };
   let cleaned = false;
@@ -55,11 +94,12 @@ export function playInkSplash(parent: Node, opts: InkSplashOptions): Node | null
       return;
     }
     cleaned = true;
+    dropSplash(node);
     Tween.stopAllByTarget(state);
     material.destroy();
   };
   tween(state)
-    .to(INK_FX.splashSeconds, { progress: 1 }, { onUpdate: () => apply(state.progress) })
+    .to(opts.seconds ?? INK_FX.splashSeconds, { progress: 1 }, { onUpdate: () => apply(state.progress) })
     .call(() => {
       cleanup();
       if (node.isValid) {

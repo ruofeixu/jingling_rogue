@@ -326,4 +326,12 @@ describe('B5c copy: nothing English or internal leaks into the lobby pages', () 
     const text = [model.reason ?? '', ...model.lines].join(' ');
     expect(text.match(/进度/g)?.length ?? 0).toBe(1);
   });
+
+  it('empty achievements header does not repeat progress or clip (B5c)', () => {
+    const model = buildAchievementsModel({ state: 'empty', view: selectAchievements(account), pageSize: 8 });
+    const header = model.lines.join(' • ');
+
+    expect(header.match(/进度/g)?.length ?? 0).toBe(1);
+    expect(Array.from(header).length).toBeLessThanOrEqual(40);
+  });
 });

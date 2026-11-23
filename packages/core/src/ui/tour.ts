@@ -1,6 +1,6 @@
 import { getSpirit } from "../tables/load-tables.ts";
 import { GLOSSARY, listCodexSpirits } from "./copy.ts";
-import { PreviewApp, type PreviewScreen } from "./preview-app.ts";
+import { PreviewApp, settleCurrentFight, type PreviewScreen } from "./preview-app.ts";
 
 export interface TourStop {
   name: string;
@@ -38,10 +38,7 @@ function tapUntil(app: PreviewApp, label: string, screen: PreviewScreen, tries =
 
 function toShop(seed: string): PreviewApp {
   const app = inRun(seed);
-  app.tap("走");
-  if (app.screen === "catch") {
-    app.tap("放过");
-  }
+  settleCurrentFight(app);
   return app;
 }
 
@@ -99,7 +96,11 @@ export const TOUR: TourStop[] = [
       app.skipTo(10);
       for (let i = 0; i < 10 && app.screen !== "map"; i += 1) {
         if (app.screen === "battle") {
-          app.tap("走");
+          if (app.slice?.phase === "battle") {
+            app.slice.noteWin();
+            app.battle = null;
+            app.refresh();
+          }
           continue;
         }
         if (app.screen === "catch") {

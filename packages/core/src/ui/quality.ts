@@ -1,6 +1,6 @@
 import { startPartyBattle } from "../combat/party-battle.ts";
 import { getSpirit, loadTables } from "../tables/load-tables.ts";
-import { PreviewApp } from "./preview-app.ts";
+import { PreviewApp, settleCurrentFight } from "./preview-app.ts";
 
 export type WaitKind = "command" | "switch" | "target" | "catch" | "shop" | "map" | "omen";
 
@@ -65,10 +65,7 @@ export function probeWaitingUi(seed: string): WaitProbe[] {
   };
 
   const shop = startSprint(`${seed}-shop`);
-  shop.tap("走");
-  if (shop.screen === "catch") {
-    shop.tap("放过");
-  }
+  settleCurrentFight(shop);
   const shopLabel = shop.labels().includes("再择") ? "再择" : shop.labels()[0] ?? "";
   const shopProbe: WaitProbe = {
     wait: "shop",
@@ -77,10 +74,7 @@ export function probeWaitingUi(seed: string): WaitProbe[] {
   };
 
   const omen = startSprint(`${seed}-omen`);
-  omen.tap("走");
-  if (omen.screen === "catch") {
-    omen.tap("放过");
-  }
+  settleCurrentFight(omen);
   if (omen.screen === "shop" && omen.labels().includes("奇遇")) {
     omen.tap("奇遇");
   }

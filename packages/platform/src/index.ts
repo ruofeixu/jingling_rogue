@@ -107,4 +107,6 @@ export {
 } from "./cloud-save.ts";
 export type { ConflictPick, SaveEnvelope } from "./cloud-save.ts";
 export { assemblePreviewPacks } from "./preview-pack.ts";
+export { connectSocket, requestJson } from "./net.ts";
+export type { RequestOptions, SocketHandlers, SocketLike } from "./net.ts";
 

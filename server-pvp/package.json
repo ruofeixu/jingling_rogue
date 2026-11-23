@@ -1,0 +1,17 @@
+{
+  "name": "@jingling/server-pvp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@jingling/core": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.9"
+  }
+}

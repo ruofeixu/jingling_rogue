@@ -18,6 +18,7 @@ tools/.venv/
 coverage/
 .shots/
 tools/app-tsc/work/
+server-pvp/data/
 .u0-build/
 .u0-build2/
 .u0-build3/

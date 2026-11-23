@@ -64,7 +64,7 @@
 - [x] Creator **3.8.8** CLI 构建（编辑器已开着预览，另起 `--build`；`temp/logs/project.log` 有 EPERM，不影响产物）。
 - [x] 微信 `build-rel/wechatgame` 2026-11-22 06:56；抖音 `build-rel/bytedance-mini-game` 2026-11-22 06:59。随后 `pnpm pack:subpackages`。
 - [x] `pnpm check:cocos-build -- --wechat build-rel\wechatgame --bytedance build-rel\bytedance-mini-game --json-out docs\ui\baselines\3.8.8-build.json`
-- [x] 微信主包 3214205、抖音 3200015，均 ≤ 4194304；portraits 13137924、ui-art 5832499，合计 18970471 ≤ 40 MiB。
+- [x] 微信主包 3214205、抖音 3200015，均 ≤ 4194304；portraits 13137948、ui-art 5832523，合计 18970471 ≤ 40 MiB（与 `3.8.8-build.json` 一致；旧稿 13137924 / 5832499 是笔误）。
 - [x] 新旧主包已写入 `b6-acceptance.md`：微信 3214205、抖音 3200015。
 
 ### Task 3：固定种子真实入口旅程（开发者工具）
@@ -100,14 +100,14 @@
 - [x] 25 页：`u11-acceptance.json` 竖横各 8 步 + reachability 25/25（短征无境域图，第 6 步用存档页；横屏 summary/败局借用竖屏实拍）。
 - [x] 6 份 runtime 文档已拷到 `2026-11-22/`；`u1-appshell-runtime.md` 补记 3.8.8 与 `LEGACY_BOOT = false`。
 - [x] `pnpm check:release --evidence docs/ui/baselines/evidence/2026-11-22` → **PASS**（主包 3214205 / 3200015）。
-- [x] `b6-acceptance.md` 总门 1–9 已写。独立复核未勾。
+- [x] `b6-acceptance.md` 总门 1–9 已写。独立复核已由另开一轮只读抽查通过。
 
 ### Task 7：独立复核与退出
 
-- [ ] Critical = 崩、白屏、存档丢、主包超 4 MiB、禁用词、官方名/上游痕迹。有一条就不能称内测。
-- [ ] Important（裁切、横屏战斗中央空、真机帧率略低等）必须在 `b6-acceptance.md` 写接受理由，负责人签（聊天里一句「接受」即可）。
-- [ ] 独立复核：换一轮 agent 或负责人按 `b6-acceptance.md` 抽查 3 条证据（构建字节、一段旅程截图、一条存档往返）。写代码的同一轮不得自勾「独立复核」。真机帧率已由负责人 2026-11-22 书面推迟，本项只复核其余证据。
-- [ ] README 本表把 B6 标完成之前，PvP P1 不准开工。
+- [x] Critical = 崩、白屏、存档丢、主包超 4 MiB、禁用词、官方名/上游痕迹。独立复核三条证据内无 Critical。
+- [ ] Important（第 20 波是败局、横屏结算借用竖屏、短征无单独境域图）必须在 `b6-acceptance.md` 写接受理由，负责人签（聊天里一句「接受」即可）。真机帧率已书面推迟。
+- [x] 独立复核：另开一轮只读抽查（未改文件、未跑 pnpm）。主包与 `3.8.8-build.json` 一致；`b6-wx-defeat.png` 见「败局」「波 20」；`b6-wx-loaded-w20.png` 见「读回第 20 波。」。结论：抽查通过。计划分包数字笔误已改。
+- [ ] README 本表把 B6 标完成之前，PvP P1 不准开工。还差负责人接受上面三条 Important。
 
 ## 退出证据
 

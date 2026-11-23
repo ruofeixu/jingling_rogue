@@ -11,6 +11,11 @@ export { makeSpirit } from "./combat/spirit-entity.ts";
 export { enshrine, entryFromRun } from "./roster/roster.ts";
 export { loadTables, getSpirit, getArt, loadEndlessRealms } from "./tables/load-tables.ts";
 export { tablesVersion } from "./tables/tables-version.ts";
+export { startDuelState, stepDuel } from "./pvp/duel-reducer.ts";
+export { replayDuel, hashDuel } from "./pvp/replay.ts";
+export { validateTeam, buildPvpSpirit } from "./pvp/normalize.ts";
+export { autoCommand } from "./pvp/duel-ai.ts";
+export { draftRound, playArena } from "./pvp/draft.ts";
 export {
   ClassicSlice,
 } from "./run/classic-slice.ts";

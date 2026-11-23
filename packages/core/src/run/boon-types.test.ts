@@ -168,7 +168,8 @@ describe("spec 5.2 boon types", () => {
     expect(run.lures.map((row) => row.id).sort()).toEqual(["lure_gold", "lure_te"]);
 
     applyBoon(run, "tm_fan");
-    expect(run.partyExtraArts[0].length).toBeGreaterThan(0);
+    expect(run.pendingScroll.length).toBeGreaterThan(0);
+    expect(run.partyExtraArts[0]).toHaveLength(0);
 
     run.partyIds = ["zao_li"];
     run.partyLevels = [20];

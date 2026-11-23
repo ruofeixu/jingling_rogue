@@ -8,6 +8,7 @@ export { addLure, canDual, dualChance, orderBySpeed } from "./combat/side.ts";
 export { pactDealMul, pactTakeMul, hiddenPactOn } from "./combat/pact.ts";
 export { enterForm, revertForm, formKeysFrom } from "./combat/form-change.ts";
 export { makeSpirit } from "./combat/spirit-entity.ts";
+export { enshrine, entryFromRun } from "./roster/roster.ts";
 export { loadTables, getSpirit, getArt, loadEndlessRealms } from "./tables/load-tables.ts";
 export { tablesVersion } from "./tables/tables-version.ts";
 export {
@@ -36,6 +37,8 @@ export {
 } from "./run/classic-schedule.ts";
 export {
   applyBoon,
+  offerScroll,
+  takeScroll,
   catchBoonValue,
   catchModifier,
   partyLevelBonus,

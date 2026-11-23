@@ -46,6 +46,17 @@ export function openBattle(slice: ClassicSlice): PartyBattle {
     secondPact: slice.account.secondPact,
     artMul: (user, affinity) => artPowerMul(slice.run, user, affinity),
   });
+  for (const [index, unit] of battle.party.entries()) {
+    const temper = slice.run.partyTempers[index] ?? "plain";
+    if (temper === "fierce") {
+      unit.atk = Math.round(unit.atk * 1.1);
+      unit.spd = Math.round(unit.spd * 0.9);
+    }
+    const doses = (slice.run.partyCharms[index] ?? []).filter((id) => id === "bone_dose_atk").length;
+    if (doses > 0) {
+      unit.atk = Math.round(unit.atk * (1 + 0.02 * doses));
+    }
+  }
   if (encounter.sanctify) {
     enterForm(battle.foe, "sanctify");
   }

@@ -16,6 +16,7 @@ import { addLure, canDual, dualChance, type Lure } from "../combat/side.ts";
 import { blankParty, costCap, finaleWave, hasTrainers, utcDateStamp, type ChallengeId, type RunMode } from "./modes/index.ts";
 import type { NightMark } from "./night-marks.ts";
 import { getRelic, relicCatchValue, starterRelicIds, sumRelicStats } from "../meta/relics.ts";
+import type { Cosmetics, RosterEntry } from "../roster/roster.ts";
 
 export interface RunSession {
   seed: string;
@@ -48,6 +49,7 @@ export interface RunSession {
   warTokens: { id: string; remaining: number; tag: string }[];
   partyExtraArts: string[][];
   partyTempers: string[];
+  pendingScroll: string[];
 }
 
 export interface AccountProgress {
@@ -69,6 +71,8 @@ export interface AccountProgress {
   unlockedRelics: string[];
   dailyScores: Record<string, number>;
   tempers: string[];
+  roster: RosterEntry[];
+  cosmetics: Cosmetics;
 }
 
 export function emptyAccount(): AccountProgress {
@@ -91,6 +95,8 @@ export function emptyAccount(): AccountProgress {
     unlockedRelics: starterRelicIds(),
     dailyScores: {},
     tempers: [],
+    roster: [],
+    cosmetics: { skins: [], titles: [] },
   };
 }
 
@@ -144,6 +150,7 @@ export function createRun(opts: {
     warTokens: [],
     partyExtraArts: partyIds.map(() => []),
     partyTempers: partyIds.map(() => "plain"),
+    pendingScroll: [],
   };
   if (opts.relicId) {
     applyRelic(run, opts.relicId);
@@ -342,14 +349,7 @@ export function applyBoon(run: RunSession, boonId: string, account?: AccountProg
     run.warTokens.push({ id: boon.id, remaining: 5, tag: boon.tag ?? "atk" });
   }
   if (boon.kind === "tm") {
-    const known = new Set([
-      ...getSpirit(run.partyIds[0] ?? run.starterId).artIds,
-      ...(run.partyExtraArts[0] ?? []),
-    ]);
-    const pick = loadTables().arts.find((row) => !known.has(row.id));
-    if (pick) {
-      run.partyExtraArts[0] = [...(run.partyExtraArts[0] ?? []), pick.id];
-    }
+    run.pendingScroll = offerScroll(run);
   }
   if (boon.kind === "evolve") {
     const current = run.partyIds[0];
@@ -581,6 +581,33 @@ export function catchBoonValue(run: RunSession): number {
     return boon?.kind === "catch" ? sum + boon.value : sum;
   }, 0);
   return fromBoons + relicCatchValue(run.relicIds);
+}
+
+export function offerScroll(run: RunSession): string[] {
+  const leadId = run.partyIds[0] ?? run.starterId;
+  const lead = getSpirit(leadId);
+  const known = new Set([...lead.artIds, ...(run.partyExtraArts[0] ?? [])]);
+  const affinity = lead.affinities[0];
+  const pool = loadTables().arts.filter((row) => row.affinity === affinity && !known.has(row.id));
+  const rng = new RngStream(run.seed).child(run.wave + 400);
+  const picked: string[] = [];
+  const bag = [...pool];
+  while (picked.length < 3 && bag.length > 0) {
+    const index = rng.int(bag.length);
+    const [row] = bag.splice(index, 1);
+    if (row) {
+      picked.push(row.id);
+    }
+  }
+  return picked;
+}
+
+export function takeScroll(run: RunSession, artId: string): void {
+  if (!run.pendingScroll.includes(artId)) {
+    throw new Error(`scroll not offered: ${artId}`);
+  }
+  run.partyExtraArts[0] = [...(run.partyExtraArts[0] ?? []), artId];
+  run.pendingScroll = [];
 }
 
 export function sumBoonStats(boonIds: string[]): { atk: number; def: number; spd: number; hp: number } {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyBoon, commitParty, createRun, grantWaveExp } from "./run-session.ts";
+import { applyBoon, commitParty, createRun, grantWaveExp, offerScroll, takeScroll } from "./run-session.ts";
 import { startPartyBattle } from "../combat/party-battle.ts";
 import { stockForWave } from "../shop/shop.ts";
+import { getSpirit } from "../tables/load-tables.ts";
 
 describe("run growth", () => {
   it("raises living party levels up to the wave cap", () => {
@@ -74,5 +75,22 @@ describe("run growth", () => {
     expect(run.partyHpRatios[0]).toBe(1);
     const stock = stockForWave(1);
     expect(stock.map((row) => row.id)).toEqual(expect.arrayContaining(["small_draught", "soul_return"]));
+  });
+
+  it("offers at most three unlearned arts of the lead affinity", () => {
+    const run = createRun({ seed: "scroll", starterId: "zao_li" });
+    applyBoon(run, "tm_fan");
+    const offer = offerScroll(run);
+    expect(run.pendingScroll).toEqual(offer);
+    expect(offer.length).toBeGreaterThan(0);
+    expect(offer.length).toBeLessThanOrEqual(3);
+    const lead = getSpirit("zao_li");
+    for (const id of offer) {
+      expect(lead.artIds).not.toContain(id);
+    }
+    takeScroll(run, offer[0]);
+    expect(run.partyExtraArts[0]).toEqual([offer[0]]);
+    expect(run.pendingScroll).toEqual([]);
+    expect(() => takeScroll(run, offer[0])).toThrow(/scroll/);
   });
 });

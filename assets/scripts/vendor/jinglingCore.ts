@@ -10163,6 +10163,9 @@ function artToUse(user, requested) {
   const hasFocus = user.artIds.some((id) => (user.focusLeft[id] ?? 0) > 0);
   return hasFocus ? requested : STRUGGLE_ID;
 }
+function paralyzed(user, rng) {
+  return user.ailment?.kind === "paralyze" && rng.float() < 0.25;
+}
 function stageMul(stage) {
   const clamped = Math.max(-6, Math.min(6, stage));
   return clamped >= 0 ? (2 + clamped) / 2 : 2 / (2 - clamped);
@@ -10187,12 +10190,15 @@ function clearGuard(unit) {
 }
 function applyArt(user, target, artId, rng, emit = () => void 0, ctx = {}) {
   if (artId === STRUGGLE_ID) {
+    if (paralyzed(user, rng)) {
+      return;
+    }
     applyStruggle(user, target, rng, emit, ctx);
     return;
   }
   const art = getArt(artId);
   const left = user.focusLeft[artId] ?? 0;
-  if (left <= 0) {
+  if (left <= 0 || paralyzed(user, rng)) {
     return;
   }
   user.focusLeft[artId] = left - 1;
@@ -11291,7 +11297,9 @@ function emptyAccount() {
     carryBaby: false,
     unlockedRelics: starterRelicIds(),
     dailyScores: {},
-    tempers: []
+    tempers: [],
+    roster: [],
+    cosmetics: { skins: [], titles: [] }
   };
 }
 function realmForWave(wave) {
@@ -11334,7 +11342,8 @@ function createRun(opts) {
     bag: {},
     warTokens: [],
     partyExtraArts: partyIds.map(() => []),
-    partyTempers: partyIds.map(() => "plain")
+    partyTempers: partyIds.map(() => "plain"),
+    pendingScroll: []
   };
   if (opts.relicId) {
     applyRelic(run, opts.relicId);
@@ -11488,14 +11497,7 @@ function applyBoon(run, boonId, account) {
     run.warTokens.push({ id: boon.id, remaining: 5, tag: boon.tag ?? "atk" });
   }
   if (boon.kind === "tm") {
-    const known = /* @__PURE__ */ new Set([
-      ...getSpirit(run.partyIds[0] ?? run.starterId).artIds,
-      ...run.partyExtraArts[0] ?? []
-    ]);
-    const pick = loadTables().arts.find((row) => !known.has(row.id));
-    if (pick) {
-      run.partyExtraArts[0] = [...run.partyExtraArts[0] ?? [], pick.id];
-    }
+    run.pendingScroll = offerScroll(run);
   }
   if (boon.kind === "evolve") {
     const current = run.partyIds[0];
@@ -11665,6 +11667,24 @@ function catchBoonValue(run) {
     return boon?.kind === "catch" ? sum + boon.value : sum;
   }, 0);
   return fromBoons + relicCatchValue(run.relicIds);
+}
+function offerScroll(run) {
+  const leadId = run.partyIds[0] ?? run.starterId;
+  const lead = getSpirit(leadId);
+  const known = /* @__PURE__ */ new Set([...lead.artIds, ...run.partyExtraArts[0] ?? []]);
+  const affinity = lead.affinities[0];
+  const pool = loadTables().arts.filter((row) => row.affinity === affinity && !known.has(row.id));
+  const rng = new RngStream(run.seed).child(run.wave + 400);
+  const picked = [];
+  const bag = [...pool];
+  while (picked.length < 3 && bag.length > 0) {
+    const index = rng.int(bag.length);
+    const [row] = bag.splice(index, 1);
+    if (row) {
+      picked.push(row.id);
+    }
+  }
+  return picked;
 }
 function sumBoonStats(boonIds) {
   const tables = loadTables();
@@ -12028,7 +12048,14 @@ function startPartyBattle(opts) {
     const player = battle.active;
     const artId = artToUse(player, command.artId);
     const target = pickTarget(battle.foes, command.targetId);
-    for (const unit of speedOrder(fielded())) {
+    const ordered = fielded().map((unit) => {
+      if (unit.ailment?.kind !== "paralyze") {
+        return unit;
+      }
+      return { ...unit, spd: unit.spd * 0.5 };
+    });
+    for (const shown of speedOrder(ordered)) {
+      const unit = fielded().find((row) => row.instanceId === shown.instanceId) ?? shown;
       if (isFainted(player) || livingFoes().length === 0) {
         return;
       }
@@ -14185,16 +14212,17 @@ function decodeRun(raw) {
     bag: save.bag ?? {},
     warTokens: save.warTokens ?? [],
     partyExtraArts: save.partyExtraArts ?? save.partyIds.map(() => []),
-    partyTempers: save.partyTempers ?? save.partyIds.map(() => "plain")
+    partyTempers: save.partyTempers ?? save.partyIds.map(() => "plain"),
+    pendingScroll: []
   };
 }
 function encodeAccount(account) {
-  const save = { v: 1, ...account };
+  const save = { v: 2, ...account };
   return JSON.stringify(save);
 }
 function decodeAccount(raw) {
   const save = JSON.parse(raw);
-  if (save.v !== 1) {
+  if (save.v !== 1 && save.v !== 2) {
     throw new Error("unsupported account save");
   }
   return {
@@ -14215,7 +14243,9 @@ function decodeAccount(raw) {
     carryBaby: save.carryBaby ?? false,
     unlockedRelics: save.unlockedRelics ?? emptyAccount().unlockedRelics,
     dailyScores: save.dailyScores ?? {},
-    tempers: save.tempers ?? []
+    tempers: save.tempers ?? [],
+    roster: save.roster ?? [],
+    cosmetics: save.cosmetics ?? { skins: [], titles: [] }
   };
 }
 
@@ -15346,6 +15376,17 @@ function openBattle(slice) {
     secondPact: slice.account.secondPact,
     artMul: (user, affinity) => artPowerMul(slice.run, user, affinity)
   });
+  for (const [index, unit] of battle.party.entries()) {
+    const temper = slice.run.partyTempers[index] ?? "plain";
+    if (temper === "fierce") {
+      unit.atk = Math.round(unit.atk * 1.1);
+      unit.spd = Math.round(unit.spd * 0.9);
+    }
+    const doses = (slice.run.partyCharms[index] ?? []).filter((id) => id === "bone_dose_atk").length;
+    if (doses > 0) {
+      unit.atk = Math.round(unit.atk * (1 + 0.02 * doses));
+    }
+  }
   if (encounter.sanctify) {
     enterForm(battle.foe, "sanctify");
   }

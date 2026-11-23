@@ -367,7 +367,14 @@ export function startPartyBattle(opts: {
     const player = battle.active;
     const artId = artToUse(player, command.artId);
     const target = pickTarget(battle.foes, command.targetId);
-    for (const unit of speedOrder(fielded())) {
+    const ordered = fielded().map((unit) => {
+      if (unit.ailment?.kind !== "paralyze") {
+        return unit;
+      }
+      return { ...unit, spd: unit.spd * 0.5 };
+    });
+    for (const shown of speedOrder(ordered)) {
+      const unit = fielded().find((row) => row.instanceId === shown.instanceId) ?? shown;
       if (isFainted(player) || livingFoes().length === 0) {
         return;
       }

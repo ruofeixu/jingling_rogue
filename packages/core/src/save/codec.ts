@@ -36,7 +36,7 @@ interface RunSave {
 }
 
 interface AccountSave {
-  v: 1;
+  v: 1 | 2;
   revision: number;
   codex: string[];
   seenIds?: string[];
@@ -55,6 +55,8 @@ interface AccountSave {
   unlockedRelics?: string[];
   dailyScores?: Record<string, number>;
   tempers?: string[];
+  roster?: AccountProgress["roster"];
+  cosmetics?: AccountProgress["cosmetics"];
 }
 
 export function encodeRun(run: RunSession): string {
@@ -99,17 +101,18 @@ export function decodeRun(raw: string): RunSession {
     warTokens: save.warTokens ?? [],
     partyExtraArts: save.partyExtraArts ?? save.partyIds.map(() => []),
     partyTempers: save.partyTempers ?? save.partyIds.map(() => "plain"),
+    pendingScroll: [],
   };
 }
 
 export function encodeAccount(account: AccountProgress): string {
-  const save: AccountSave = { v: 1, ...account };
+  const save: AccountSave = { v: 2, ...account };
   return JSON.stringify(save);
 }
 
 export function decodeAccount(raw: string): AccountProgress {
   const save = JSON.parse(raw) as AccountSave;
-  if (save.v !== 1) {
+  if (save.v !== 1 && save.v !== 2) {
     throw new Error("unsupported account save");
   }
   return {
@@ -131,5 +134,7 @@ export function decodeAccount(raw: string): AccountProgress {
     unlockedRelics: save.unlockedRelics ?? emptyAccount().unlockedRelics,
     dailyScores: save.dailyScores ?? {},
     tempers: save.tempers ?? [],
+    roster: save.roster ?? [],
+    cosmetics: save.cosmetics ?? { skins: [], titles: [] },
   };
 }

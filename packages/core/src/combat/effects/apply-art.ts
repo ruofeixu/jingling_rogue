@@ -20,6 +20,10 @@ export function artToUse(user: SpiritEntity, requested: string): string {
   return hasFocus ? requested : STRUGGLE_ID;
 }
 
+function paralyzed(user: SpiritEntity, rng: RngStream): boolean {
+  return user.ailment?.kind === "paralyze" && rng.float() < 0.25;
+}
+
 export function stageMul(stage: number): number {
   const clamped = Math.max(-6, Math.min(6, stage));
   return clamped >= 0 ? (2 + clamped) / 2 : 2 / (2 - clamped);
@@ -54,12 +58,15 @@ export function applyArt(
   ctx: ArtContext = {},
 ): void {
   if (artId === STRUGGLE_ID) {
+    if (paralyzed(user, rng)) {
+      return;
+    }
     applyStruggle(user, target, rng, emit, ctx);
     return;
   }
   const art = getArt(artId);
   const left = user.focusLeft[artId] ?? 0;
-  if (left <= 0) {
+  if (left <= 0 || paralyzed(user, rng)) {
     return;
   }
   user.focusLeft[artId] = left - 1;

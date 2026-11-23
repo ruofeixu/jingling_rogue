@@ -4,11 +4,12 @@ export { startDuel } from "./combat/duel.ts";
 export { startPartyBattle, applySafeCommand } from "./combat/party-battle.ts";
 export { pickTrainerArt } from "./combat/trainer-ai.ts";
 export { createBoss, overcapCannonPower } from "./combat/boss.ts";
-export { addLure, canDual, dualChance } from "./combat/side.ts";
+export { addLure, canDual, dualChance, orderBySpeed } from "./combat/side.ts";
 export { pactDealMul, pactTakeMul, hiddenPactOn } from "./combat/pact.ts";
 export { enterForm, revertForm, formKeysFrom } from "./combat/form-change.ts";
 export { makeSpirit } from "./combat/spirit-entity.ts";
 export { loadTables, getSpirit, getArt, loadEndlessRealms } from "./tables/load-tables.ts";
+export { tablesVersion } from "./tables/tables-version.ts";
 export {
   ClassicSlice,
 } from "./run/classic-slice.ts";

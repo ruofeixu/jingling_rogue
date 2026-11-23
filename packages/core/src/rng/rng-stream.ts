@@ -34,4 +34,14 @@ export class RngStream {
     }
     return Math.floor(this.float() * max);
   }
+
+  snapshot(): { seed: string; offset: number; state: number } {
+    return { seed: this.seed, offset: this.offset, state: this.state };
+  }
+
+  static restore(snap: { seed: string; offset: number; state: number }): RngStream {
+    const stream = new RngStream(snap.seed, snap.offset);
+    stream.state = snap.state >>> 0;
+    return stream;
+  }
 }

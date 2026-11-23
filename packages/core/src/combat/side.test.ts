@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeSpirit } from "./spirit-entity.ts";
-import { addLure, canDual, dualChance, pickTarget, speedOrder } from "./side.ts";
+import { addLure, canDual, dualChance, orderBySpeed, pickTarget, speedOrder } from "./side.ts";
 import { enterForm, formKeysFrom, revertForm, tickForm } from "./form-change.ts";
 import { startPartyBattle } from "./party-battle.ts";
 import { ClassicSlice } from "../run/classic-slice.ts";
@@ -84,6 +84,21 @@ describe("speed bar", () => {
     const player = makeSpirit({ id: "zao_li", side: "player", level: 5, instanceId: "player-0-zao_li" });
     const foe = makeSpirit({ id: "zao_li", side: "foe", level: 5, instanceId: "foe-0-zao_li" });
     expect(speedOrder([foe, player])[0].side).toBe("player");
+    const tied = [
+      makeSpirit({ id: "zao_li", side: "foe", level: 8, instanceId: "foe-tie" }),
+      makeSpirit({ id: "zao_li", side: "player", level: 8, instanceId: "player-tie" }),
+    ];
+    tied[0].spd = 40;
+    tied[1].spd = 40;
+    const pve = (a: (typeof tied)[number], b: (typeof tied)[number]) =>
+      (a.side === "player" && b.side !== "player" ? -1 : b.side === "player" && a.side !== "player" ? 1 : 0) ||
+      a.instanceId.localeCompare(b.instanceId);
+    expect(orderBySpeed(tied, pve).map((unit) => unit.instanceId)).toEqual(
+      speedOrder(tied).map((unit) => unit.instanceId),
+    );
+    expect(orderBySpeed(tied, (a, b) => -pve(a, b)).map((unit) => unit.instanceId)).toEqual(["foe-tie", "player-tie"]);
+    tied[0].hp = 0;
+    expect(orderBySpeed(tied, pve).map((unit) => unit.instanceId)).toEqual(["player-tie"]);
   });
 });
 

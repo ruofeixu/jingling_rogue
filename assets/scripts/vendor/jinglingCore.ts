@@ -10061,6 +10061,14 @@ var RngStream = class _RngStream {
     }
     return Math.floor(this.float() * max);
   }
+  snapshot() {
+    return { seed: this.seed, offset: this.offset, state: this.state };
+  }
+  static restore(snap) {
+    const stream = new _RngStream(snap.seed, snap.offset);
+    stream.state = snap.state >>> 0;
+    return stream;
+  }
 };
 
 // src/combat/field.ts
@@ -10531,10 +10539,15 @@ function canDual(opts) {
   }
   return true;
 }
+function orderBySpeed(units, tieBreak) {
+  return [...units].filter((unit) => !isFainted(unit)).sort((a, b) => b.spd - a.spd || tieBreak(a, b));
+}
+function pveTie(a, b) {
+  const sideBias = a.side === "player" && b.side !== "player" ? -1 : b.side === "player" && a.side !== "player" ? 1 : 0;
+  return sideBias || a.instanceId.localeCompare(b.instanceId);
+}
 function speedOrder(units) {
-  return [...units].filter((unit) => !isFainted(unit)).sort(
-    (a, b) => b.spd - a.spd || (a.side === "player" && b.side !== "player" ? -1 : b.side === "player" && a.side !== "player" ? 1 : 0) || a.instanceId.localeCompare(b.instanceId)
-  );
+  return orderBySpeed(units, pveTie);
 }
 function pickTarget(foes, targetId) {
   const living = foes.filter((unit) => !isFainted(unit));

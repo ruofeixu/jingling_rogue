@@ -30,4 +30,17 @@ describe("RngStream", () => {
       expect(value).toBeLessThan(1);
     }
   });
+
+  it("restores the same sequence after a snapshot, including a JSON round trip", () => {
+    const live = new RngStream("p1-snap", 3);
+    live.int(50);
+    live.int(50);
+    live.int(50);
+    const snap = JSON.parse(JSON.stringify(live.snapshot())) as ReturnType<RngStream["snapshot"]>;
+    const restored = RngStream.restore(snap);
+    const fromLive = [live.int(1000), live.int(1000), live.int(1000)];
+    const fromRestored = [restored.int(1000), restored.int(1000), restored.int(1000)];
+    expect(fromRestored).toEqual(fromLive);
+    expect(new Set(fromLive).size).toBeGreaterThan(1);
+  });
 });

@@ -44,15 +44,21 @@ export function canDual(opts: { mode?: string; wave: number; boss: boolean }): b
   return true;
 }
 
+export function orderBySpeed(
+  units: SpiritEntity[],
+  tieBreak: (a: SpiritEntity, b: SpiritEntity) => number,
+): SpiritEntity[] {
+  return [...units].filter((unit) => !isFainted(unit)).sort((a, b) => b.spd - a.spd || tieBreak(a, b));
+}
+
+function pveTie(a: SpiritEntity, b: SpiritEntity): number {
+  const sideBias =
+    a.side === "player" && b.side !== "player" ? -1 : b.side === "player" && a.side !== "player" ? 1 : 0;
+  return sideBias || a.instanceId.localeCompare(b.instanceId);
+}
+
 export function speedOrder(units: SpiritEntity[]): SpiritEntity[] {
-  return [...units]
-    .filter((unit) => !isFainted(unit))
-    .sort(
-      (a, b) =>
-        b.spd - a.spd ||
-        (a.side === "player" && b.side !== "player" ? -1 : b.side === "player" && a.side !== "player" ? 1 : 0) ||
-        a.instanceId.localeCompare(b.instanceId),
-    );
+  return orderBySpeed(units, pveTie);
 }
 
 export function pickTarget(foes: SpiritEntity[], targetId?: string): SpiritEntity {

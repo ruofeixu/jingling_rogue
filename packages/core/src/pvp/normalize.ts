@@ -42,7 +42,10 @@ export function buildPvpSpirit(member: { speciesId: string; level: number; artId
     spd: Math.round(row.baseSpd * scale),
     artIds,
     focusLeft,
+    stages: { atk: 0, def: 0, spd: 0 },
     ailment: null,
+    guarding: false,
+    substituteHp: 0,
     fainted: false,
   };
 }

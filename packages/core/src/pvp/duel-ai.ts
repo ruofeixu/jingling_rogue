@@ -17,6 +17,10 @@ function asEntity(unit: PvpUnit) {
   spirit.focusLeft = { ...unit.focusLeft };
   spirit.affinities = [...unit.affinities];
   spirit.spd = unit.spd;
+  spirit.stages = { ...unit.stages };
+  spirit.guarding = unit.guarding;
+  spirit.substituteHp = unit.substituteHp;
+  spirit.ailment = unit.ailment ? { kind: unit.ailment } : null;
   return spirit;
 }
 

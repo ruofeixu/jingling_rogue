@@ -16,7 +16,7 @@ export { replayDuel, hashDuel } from "./pvp/replay.ts";
 export { validateTeam, buildPvpSpirit } from "./pvp/normalize.ts";
 export { autoCommand } from "./pvp/duel-ai.ts";
 export { draftRound, playArena } from "./pvp/draft.ts";
-export type { DuelCommand, DuelState, ReplayLog, Seat, TeamSpec } from "./pvp/types.ts";
+export type { DuelCommand, DuelEvent, DuelState, ReplayLog, Seat, TeamSpec } from "./pvp/types.ts";
 export {
   ClassicSlice,
 } from "./run/classic-slice.ts";

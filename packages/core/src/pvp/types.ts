@@ -41,7 +41,10 @@ export interface PvpUnit {
   spd: number;
   artIds: string[];
   focusLeft: Record<string, number>;
-  ailment: "paralyze" | null;
+  stages: { atk: number; def: number; spd: number };
+  ailment: "burn" | "poison" | "paralyze" | null;
+  guarding: boolean;
+  substituteHp: number;
   fainted: boolean;
 }
 
@@ -62,7 +65,7 @@ export interface DuelState {
 
 export type DuelEvent =
   | { type: "autoPicked"; seat: Seat; command: DuelCommand }
-  | { type: "art"; seat: Seat; artId: string; target: Seat; damage: number }
+  | { type: "art"; seat: Seat; artId: string; target: Seat; damage: number; blocked?: boolean }
   | { type: "switch"; seat: Seat; partyIndex: number }
   | { type: "skip"; seat: Seat; reason: "paralyze" | "fainted" }
   | { type: "faint"; seat: Seat; partyIndex: number }

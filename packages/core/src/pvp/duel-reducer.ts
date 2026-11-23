@@ -1,8 +1,10 @@
-import { affinityMod, calcDamage } from "../combat/damage.ts";
+import { applyArt, clearGuard, tickAilments } from "../combat/effects/apply-art.ts";
+import { applyHazards, emptyField } from "../combat/field.ts";
+import { tickCharms } from "../combat/charm.ts";
+import { applyPactSwitch } from "../combat/pact.ts";
 import { RngStream } from "../rng/rng-stream.ts";
-import { getArt, loadTables } from "../tables/load-tables.ts";
 import { orderBySpeed } from "../combat/side.ts";
-import { makeSpirit } from "../combat/spirit-entity.ts";
+import { makeSpirit, type SpiritEntity } from "../combat/spirit-entity.ts";
 import { autoCommand } from "./duel-ai.ts";
 import { buildPvpSpirit, validateTeam } from "./normalize.ts";
 import type { DuelCommand, DuelEvent, DuelState, PvpRules, PvpUnit, Seat, TeamSpec, TurnCommands } from "./types.ts";
@@ -76,6 +78,39 @@ function legal(state: DuelState, seat: Seat, command: DuelCommand | undefined): 
   return command;
 }
 
+function asEntity(unit: PvpUnit, seat: Seat): SpiritEntity {
+  const spirit = makeSpirit({
+    id: unit.speciesId,
+    side: seat === "a" ? "player" : "foe",
+    level: unit.level,
+    instanceId: unit.instanceId,
+    hpOverride: unit.maxHp,
+    atkOverride: unit.atk,
+    defOverride: unit.def,
+  });
+  spirit.hp = unit.hp;
+  spirit.spd = unit.spd;
+  spirit.artIds = [...unit.artIds];
+  spirit.focusLeft = { ...unit.focusLeft };
+  spirit.affinities = [...unit.affinities];
+  spirit.stages = { ...unit.stages };
+  spirit.guarding = unit.guarding;
+  spirit.substituteHp = unit.substituteHp;
+  spirit.ailment = unit.ailment ? { kind: unit.ailment } : null;
+  return spirit;
+}
+
+function writeBack(unit: PvpUnit, spirit: SpiritEntity): void {
+  unit.hp = spirit.hp;
+  unit.focusLeft = { ...spirit.focusLeft };
+  unit.stages = { ...spirit.stages };
+  unit.guarding = spirit.guarding;
+  unit.substituteHp = spirit.substituteHp;
+  const kind = spirit.ailment?.kind;
+  unit.ailment = kind === "burn" || kind === "poison" || kind === "paralyze" ? kind : null;
+  unit.fainted = spirit.hp <= 0;
+}
+
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
@@ -115,24 +150,16 @@ export function stepDuel(state: DuelState, commands: Partial<TurnCommands>): { s
   }
   const order = orderBySpeed(
     SEATS.map((seat) => {
-      const unit = active(next, seat);
-      return makeSpirit({
-        id: unit.speciesId,
-        side: seat === "a" ? "player" : "foe",
-        level: unit.level,
-        instanceId: seat,
-        atkOverride: unit.atk,
-        defOverride: unit.def,
-        hpOverride: unit.maxHp,
-      });
-    }).map((unit) => {
-      const live = active(next, unit.instanceId as Seat);
-      unit.spd = live.ailment === "paralyze" ? live.spd * 0.5 : live.spd;
-      unit.hp = live.hp;
-      return unit;
+      const spirit = asEntity(active(next, seat), seat);
+      spirit.instanceId = seat;
+      if (spirit.ailment?.kind === "paralyze") {
+        spirit.spd *= 0.5;
+      }
+      return spirit;
     }),
     (left, right) => (aFirst ? (left.instanceId === "a" ? -1 : 1) : left.instanceId === "b" ? -1 : 1),
   );
+  const field = emptyField();
   for (const row of order) {
     const seat = row.instanceId as Seat;
     const user = active(next, seat);
@@ -146,24 +173,30 @@ export function stepDuel(state: DuelState, commands: Partial<TurnCommands>): { s
     if (command.type !== "art") {
       continue;
     }
-    if (user.ailment === "paralyze" && rng.float() < 0.25) {
-      events.push({ type: "skip", seat, reason: "paralyze" });
+    const actor = asEntity(user, seat);
+    const target = asEntity(foe, foeSeat);
+    tickAilments(actor);
+    tickCharms(actor);
+    writeBack(user, actor);
+    if (user.hp <= 0) {
+      events.push({ type: "skip", seat, reason: "fainted" });
       continue;
     }
-    const art = getArt(command.artId);
-    const before = foe.hp;
-    const dmg = calcDamage({
-      power: art.power,
-      atk: user.atk,
-      def: foe.def,
-      level: user.level,
-      affinityMod: affinityMod(art.affinity, foe.affinities, loadTables().typeChart),
-      boneMod: 1,
-      rng,
-    });
-    foe.hp = Math.max(0, foe.hp - dmg);
-    user.focusLeft[command.artId] = (user.focusLeft[command.artId] ?? 1) - 1;
-    events.push({ type: "art", seat, artId: command.artId, target: foeSeat, damage: before - foe.hp });
+    const before = target.hp;
+    const focusBefore = actor.focusLeft[command.artId] ?? 0;
+    applyArt(actor, target, command.artId, rng);
+    writeBack(user, actor);
+    writeBack(foe, target);
+    clearGuard(actor);
+    applyHazards(target, target.side, field);
+    foe.hp = target.hp;
+    applyPactSwitch(actor);
+    const spent = (actor.focusLeft[command.artId] ?? 0) < focusBefore;
+    const damage = Math.max(0, before - foe.hp);
+    events.push({ type: "art", seat, artId: command.artId, target: foeSeat, damage, blocked: spent && damage === 0 });
+    if (!spent && user.ailment === "paralyze") {
+      events.push({ type: "skip", seat, reason: "paralyze" });
+    }
     if (foe.hp <= 0) {
       foe.fainted = true;
       events.push({ type: "faint", seat: foeSeat, partyIndex: next.seats[foeSeat].activeIndex });

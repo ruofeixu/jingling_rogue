@@ -44,6 +44,22 @@ describe("pvp duel", () => {
     expect(flipped.seats.b.party[0].hp).toBe(once.seats.a.party[0].hp);
   });
 
+  it("blocks damage when the defender is guarding", () => {
+    const state = startDuelState({
+      seed: "guard",
+      teams: {
+        a: { members: [{ speciesId: "zao_li", artIds: ["veil_guard"] }] },
+        b: { members: [{ speciesId: "tao_geng", artIds: ["peach_strike"] }] },
+      },
+    });
+    const guarded = stepDuel(state, { a: { type: "art", artId: "veil_guard" }, b: { type: "art", artId: "pebble_spit" } });
+    expect(guarded.state.seats.a.party[0].guarding).toBe(true);
+    const hp = guarded.state.seats.a.party[0].hp;
+    const struck = stepDuel(guarded.state, { a: { type: "art", artId: "veil_guard" }, b: { type: "art", artId: "peach_strike" } });
+    expect(struck.events.some((event) => event.type === "art" && event.seat === "b" && event.blocked)).toBe(true);
+    expect(struck.state.seats.a.party[0].hp).toBe(hp);
+  });
+
   it("ends on forfeit, replaces garbage with autoPicked, and draws at the turn cap", () => {
     const teams = {
       a: { members: [{ speciesId: "zao_li" }] },

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { autoCommand, hashDuel, startDuelState, stepDuel, type DuelCommand, type DuelState, type Seat, type TeamSpec } from "@jingling/core";
+import { hashDuel, startDuelState, stepDuel, type DuelCommand, type DuelEvent, type DuelState, type Seat, type TeamSpec } from "@jingling/core";
 
 const TURN_MS = 30_000;
 const RECONNECT_MS = 60_000;
@@ -95,7 +95,7 @@ export class DuelServer {
     return { seat: "b", state: room.state };
   }
 
-  command(token: string, roomId: string, command: DuelCommand, now: number): { state: DuelState; hash: string; advanced: boolean } {
+  command(token: string, roomId: string, command: DuelCommand, now: number): { state: DuelState; hash: string; advanced: boolean; events: DuelEvent[] } {
     const accountId = this.account(token);
     const room = this.load(roomId);
     if (!room.state) {
@@ -107,26 +107,18 @@ export class DuelServer {
     }
     room.pending[seat] = command;
     let advanced = false;
+    let events: DuelEvent[] = [];
     const both = room.pending.a && room.pending.b;
     if (both || now >= room.deadline) {
-      const commands = {
-        a: room.pending.a,
-        b: room.pending.b,
-      };
-      for (const side of ["a", "b"] as const) {
-        const gone = room.disconnectedAt[side];
-        if (!commands[side] && gone !== undefined && now - gone > RECONNECT_MS) {
-          commands[side] = autoCommand(room.state.seats[side]);
-        }
-      }
-      const stepped = stepDuel(room.state, commands);
+      const stepped = stepDuel(room.state, { a: room.pending.a, b: room.pending.b });
       room.state = stepped.state;
+      events = stepped.events;
       room.pending = {};
       room.deadline = now + TURN_MS;
       advanced = true;
     }
     this.save(room);
-    return { state: room.state, hash: hashDuel(room.state), advanced };
+    return { state: room.state, hash: hashDuel(room.state), advanced, events };
   }
 
   disconnect(token: string, roomId: string, now: number): void {

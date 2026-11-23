@@ -31,6 +31,7 @@ describe("local duel server", () => {
     const late = server.command(left.token, created.roomId, { type: "art", artId: "cinder_claw" }, 30_000);
     expect(late.advanced).toBe(true);
     expect(late.state.turn).toBe(1);
+    expect(late.events.some((event) => event.type === "autoPicked" && event.seat === "b")).toBe(true);
   });
 
   it("returns the same turn when reconnecting inside 60 seconds", () => {

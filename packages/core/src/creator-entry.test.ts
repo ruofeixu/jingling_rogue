@@ -435,3 +435,67 @@ describe("creator-entry bridge", () => {
     expect(boot).toContain("paintEndSheet");
   });
 });
+
+describe("product-side feedback echoes (research §5 items 6–9)", () => {
+  const scripts = join(fileURLToPath(new URL(".", import.meta.url)), "../../../assets/scripts");
+
+  function app(relative: string): string {
+    return readFileSync(join(scripts, relative), "utf8");
+  }
+
+  it("ports the seal echo onto the product catch route and the battle screen (item 8)", () => {
+    const sealFx = app("app/ui/SealFx.ts");
+    const overlay = app("app/screens/OverlayScreen.ts");
+    const battle = app("app/screens/BattleScreen.ts");
+    const list = app("app/ui/ListView.ts");
+
+    // 时长只从 core 的 CATCH_FX 来，渲染层不钉一份数字。
+    expect(sealFx).toContain("CATCH_FX");
+    expect(sealFx).toContain("catchFxDuration");
+    expect(sealFx).toContain("catchFxPhase");
+    expect(sealFx).toContain("reduceMotion");
+    expect(sealFx).not.toMatch(/\b(0\.32|0\.96|1\.28)\b/);
+    // 减少动效直接跳过：返回 null，由调用方立刻下发。
+    expect(sealFx).toMatch(/if \(opts\.reduceMotion === true\)/);
+    expect(sealFx).toContain("return null");
+
+    // 收契页（overlay）与战斗内 catch 面板都走同一个回声。
+    expect(overlay).toContain("playSealEcho");
+    expect(overlay).toContain('model.screenId === "catch"');
+    expect(battle).toContain("playSealEcho");
+    expect(battle).toContain('panel.model.screenId === "catch"');
+    // 列表壳给出“按下先播回声、播完再下发”的钩子。
+    expect(list).toContain("beforeAction");
+  });
+
+  it("breathes with code tweens on starters and battle fighters, no new frames (item 7)", () => {
+    const fx = app("app/ui/HitFx.ts");
+    const starter = app("app/screens/StarterScreen.ts");
+    const battle = app("app/screens/BattleScreen.ts");
+
+    expect(fx).toContain("export function idleBreath");
+    expect(fx).toContain("reduceMotion");
+    expect(fx).toContain("repeatForever");
+    // 呼吸与受击不抢同一 target：受击仍读 HIT_FX，呼吸只用缩放。
+    expect(fx).toContain("export function stopIdleBreath");
+    expect(fx).toContain("export function collapseFighter");
+    expect(fx).toContain("HIT_FX.squash");
+    expect(fx.toLowerCase()).not.toContain("spine");
+
+    expect(starter).toContain("idleBreath");
+    expect(battle).toContain("idleBreath");
+    // 只在立绘子节点上呼吸，受击的扑击/抖动还留在 holder 上。
+    expect(battle).toContain('new Node("breath")');
+    expect(fx).not.toMatch(/\b0\.(05|12|16|08|26)\b/);
+  });
+
+  it("gives the target-select overlay a miss hit area without a layout rewrite", () => {
+    const battle = app("app/screens/BattleScreen.ts");
+
+    expect(battle).toContain("battle-miss");
+    expect(battle).toContain("missScreen");
+    // 面板上也要有：点空处落到 <screen>.miss，由 dispatch 转成 battle.miss(screen)。
+    expect(battle).toMatch(/opts\.panel\?\.model\.screenId/);
+    expect(battle).not.toContain("!opts.panel && opts.onAction");
+  });
+});

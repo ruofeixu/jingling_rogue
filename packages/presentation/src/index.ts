@@ -63,6 +63,7 @@ export {
   type TextRole,
 } from "./a11y.ts";
 export { STATE_IDS, buildStateModel, type StateId, type StateModelInput } from "./states.ts";
+export { estimateTextLines, splitSubcopy } from "./text-fit.ts";
 export {
   buildResponsiveFrame,
   truncationFor,
@@ -85,6 +86,7 @@ export {
   buildSettingsModel,
   buildSlotsModel,
   buildStatsModel,
+  settingsTabName,
   buildBattleModel,
   buildOverlayModel,
   preferOverlayId,

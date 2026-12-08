@@ -42,6 +42,7 @@ import {
   formatMiss,
   formatSealResult,
   formatStrike,
+  runHarvestLines,
 } from "../ui/copy.ts";
 import { getArt } from "../tables/load-tables.ts";
 import { hatchEgg, hatchReady, redeemVoucher, useEggMachine, type EggMachineKind, type VoucherTier } from "../meta/eggs.ts";
@@ -58,6 +59,7 @@ import {
   type BattleView,
   type BattleOverlaysView,
   type RunProgressView,
+  type OutcomeLineView,
   type OutcomeView,
 } from "../ui/selectors.ts";
 
@@ -1024,11 +1026,22 @@ export class RunController {
   outcomeView(kind: "defeat" | "victory" | "hatch"): OutcomeView {
     const slice = this.slice;
     const won = this.forcedWin ?? (slice ? slice.phase === "victory" : false);
+    const account = this.account();
+    // 结算页要看得到收获：见 / 收 / 灵糖（灵糖 0 时不出这行），和战况里那一句共用一份拆分。
+    const harvest = runHarvestLines({
+      seen: account.seenIds.length,
+      caught: account.codex.length,
+      candy: Object.values(account.candy).reduce((sum, value) => sum + value, 0),
+    });
+    const details: OutcomeLineView[] = [
+      ...(slice ? [{ label: "波", value: String(slice.run.wave) }] : []),
+      ...harvest,
+    ];
     return selectOutcome({
       won: kind === "victory" ? true : kind === "defeat" ? false : won,
       wave: slice?.run.wave ?? 0,
       gold: slice?.run.gold ?? 0,
-      details: slice ? [{ label: "波", value: String(slice.run.wave) }] : [],
+      details,
       committed: this.committed,
       hatched: kind === "hatch" ? [{ label: "孵出", value: slice?.run.starterId ?? "" }] : [],
       art: "ready",

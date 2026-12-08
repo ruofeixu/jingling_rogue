@@ -23,23 +23,40 @@ export interface BattleLayout {
   /** 已获得物品栏，在顶栏下面。没有物品时也留着，避免第一件物品出现时整个战场跳一下。 */
   readonly items: LayoutBox;
   readonly log: LayoutBox;
-  /** 顺序 术 / 队伍 / 囊 / 走，2×2。 */
+  /** 顺序 术 / 队伍 / 囊 / 走。竖屏 2×2，横屏右列竖排（术签竖着读）。 */
   readonly commands: readonly [LayoutBox, LayoutBox, LayoutBox, LayoutBox];
+  /** 命令区列数：竖屏 2，横屏 1（右侧竖列术签）。 */
+  readonly commandColumns: 1 | 2;
+  /** 选择面板的操作行（确认 / 返回 / 放过）锚点：竖屏在原战况栏位置，横屏在右列顶部。 */
+  readonly actionRow: LayoutBox;
 }
 
 function box(x: number, y: number, width: number, height: number): LayoutBox {
   return { x, y, width, height };
 }
 
-/** 2×2 命令。areaWidth 含左右边，按钮之间留一个 pad。底边贴着 bottomY 再上移 pad。 */
+/**
+ * 命令区。列数为 2 时是 2×2（左–右、上–下读）；列数为 1 时是竖列（术在最上、走在最下）。
+ * 两种都保持底边贴着 bottomY 再上移 pad，并且每个按钮都 ≥44 高。
+ */
 function commandGrid(
   originX: number,
   areaWidth: number,
   bottomY: number,
   pad: number,
+  columns: 1 | 2,
 ): readonly [LayoutBox, LayoutBox, LayoutBox, LayoutBox] {
-  const commandW = (areaWidth - pad) / 2;
+  const commandW = columns === 1 ? areaWidth : (areaWidth - pad) / 2;
   const bottomRowY = bottomY + pad + COMMAND_H / 2;
+  if (columns === 1) {
+    const pitch = COMMAND_H + SPACE.md;
+    return [
+      box(originX, bottomRowY + pitch * 3, commandW, COMMAND_H),
+      box(originX, bottomRowY + pitch * 2, commandW, COMMAND_H),
+      box(originX, bottomRowY + pitch, commandW, COMMAND_H),
+      box(originX, bottomRowY, commandW, COMMAND_H),
+    ];
+  }
   const topRowY = bottomRowY + COMMAND_H + SPACE.md;
   const leftX = originX - areaWidth / 2 + commandW / 2;
   const rightX = originX + areaWidth / 2 - commandW / 2;
@@ -80,31 +97,37 @@ export function battleLayout(frame: ResponsiveFrame): BattleLayout {
   const width = frame.content.width;
   const height = frame.content.height;
   const topBar = box(0, height / 2 - pad - TOP_H / 2, width - pad * 2, TOP_H);
+  const items = box(0, topBar.y - TOP_H / 2 - SPACE.sm - ITEM_BAR_H / 2, width - pad * 2, ITEM_BAR_H);
+  // 四行竖列要这么高：装不下时退回 2×2，宁可挤两行也不能把按钮顶出屏幕。
+  const columnStack = COMMAND_H * 4 + SPACE.md * 3;
+  const stackedColumns: 1 | 2 = columnStack + pad * 2 <= height ? 1 : 2;
 
   if (frame.mode === "landscape") {
     const columnW = (width - pad * 2 - pad) / 2;
     const rightX = width / 2 - pad - columnW / 2;
-    const commands = commandGrid(rightX, columnW, -height / 2, pad);
-    const commandTop = commands[0].y + COMMAND_H / 2;
-    const log = box(rightX, commandTop + pad + LOG_H / 2, columnW, LOG_H);
-    const items = box(0, topBar.y - TOP_H / 2 - SPACE.sm - ITEM_BAR_H / 2, width - pad * 2, ITEM_BAR_H);
-    const fieldTop = items.y - ITEM_BAR_H / 2 - SPACE.sm;
-    const fieldBottom = -height / 2 + pad;
+    const commands = commandGrid(rightX, columnW, -height / 2, pad, stackedColumns);
+    const itemsBottom = items.y - ITEM_BAR_H / 2;
+    // 战况栏跟场地在一起（左列底部），不再浮在命令网格上方。
+    const log = box(-width / 2 + pad + columnW / 2, -height / 2 + pad + LOG_H / 2, columnW, LOG_H);
+    // 选择面板的操作行钉在右列顶部（顶栏/物品栏下面），选项从下往上堆。
+    const actionRow = box(rightX, itemsBottom - SPACE.sm - LOG_H / 2, columnW, LOG_H);
+    const fieldTop = itemsBottom - SPACE.sm;
+    const fieldBottom = log.y + LOG_H / 2 + SPACE.sm;
     const fieldLeft = -width / 2 + pad;
-    const fieldRight = fieldLeft + columnW;
     return {
       topBar,
       items,
       log,
       commands,
-      ...fieldActors(fieldLeft, fieldRight, fieldTop, fieldBottom, columnW),
+      commandColumns: stackedColumns,
+      actionRow,
+      ...fieldActors(fieldLeft, fieldLeft + columnW, fieldTop, fieldBottom, columnW),
     };
   }
 
-  const commands = commandGrid(0, width - pad * 2, -height / 2, pad);
+  const commands = commandGrid(0, width - pad * 2, -height / 2, pad, 2);
   const commandTop = commands[0].y + COMMAND_H / 2;
   const log = box(0, commandTop + pad + LOG_H / 2, width - pad * 2, LOG_H);
-  const items = box(0, topBar.y - TOP_H / 2 - SPACE.sm - ITEM_BAR_H / 2, width - pad * 2, ITEM_BAR_H);
   const fieldTop = items.y - ITEM_BAR_H / 2 - SPACE.sm;
   const fieldBottom = log.y + LOG_H / 2 + pad;
   return {
@@ -112,6 +135,9 @@ export function battleLayout(frame: ResponsiveFrame): BattleLayout {
     items,
     log,
     commands,
+    commandColumns: 2,
+    // 竖屏：操作行落在原战况栏的位置（就在命令区上方一行）。
+    actionRow: log,
     ...fieldActors(-width / 2 + pad, width / 2 - pad, fieldTop, fieldBottom, width),
   };
 }
@@ -133,38 +159,38 @@ export function battlePanelLayout(frame: ResponsiveFrame, rowCount: number, acti
   const layout = battleLayout(frame);
   const cap = battlePanelRowCapacity(frame);
   const count = Math.max(0, Math.min(rowCount, cap));
-  const gridCols = 2;
+  const cols = layout.commandColumns;
   const base = layout.commands;
   const colW = base[0].width;
   const rowH = COMMAND_H;
   const rowGap = SPACE.md;
-  // 以原命令区的下行为最后一行、往上堆：选项少于等于四个时，第一行就落在原命令区的上行（与旧位置重合）；
-  // 超过四个时第一行往上移。这样一定没有两行重叠。
-  const totalRows = Math.ceil(count / gridCols);
-  const bottomRowY = base[2].y;
+  // 以原命令区的最后一行为最下面一行、往上堆：选项填满时正好和四个命令重合（竖屏两行、横屏竖列四行）；
+  // 超过一屏时第一行往上移，一定没有两行重叠。
+  const totalRows = Math.ceil(count / cols);
+  const bottomRowY = base[(Math.ceil(4 / cols) - 1) * cols]!.y;
   const skills: LayoutBox[] = [];
   for (let index = 0; index < count; index++) {
-    const col = index % gridCols;
-    const row = Math.floor(index / gridCols);
+    const col = index % cols;
+    const row = Math.floor(index / cols);
     const y = bottomRowY + (totalRows - 1 - row) * (rowH + rowGap);
     skills.push(box(col === 0 ? base[0].x : base[1].x, y, colW, rowH));
   }
-  // 操作行始终在选项的正上方一行：选项≤四个时它就落在原战况栏的位置，
-  // 选项更多时跟着往上推，不会和选项行重叠。
-  const log = layout.log;
+  // 操作行：竖屏跟着选项往上推（永远在选项正上方一行）；横屏钉在右列顶部，选项自己往上长。
+  const anchor = layout.actionRow;
   const gap = SPACE.md;
-  const actionY = log.y + Math.max(0, totalRows - 2) * (rowH + rowGap);
+  const actionY =
+    frame.mode === "landscape" ? anchor.y : anchor.y + Math.max(0, totalRows - 2) * (rowH + rowGap);
   const actions: LayoutBox[] = [];
-  const left = log.x - log.width / 2;
+  const left = anchor.x - anchor.width / 2;
   if (actionCount <= 1) {
-    actions.push(box(log.x, actionY, log.width, log.height));
+    actions.push(box(anchor.x, actionY, anchor.width, anchor.height));
   } else {
-    const first = (log.width - gap * (actionCount - 1)) * (actionCount === 2 ? 0.6 : 0.4);
-    const rest = (log.width - gap * (actionCount - 1) - first) / (actionCount - 1);
+    const first = (anchor.width - gap * (actionCount - 1)) * (actionCount === 2 ? 0.6 : 0.4);
+    const rest = (anchor.width - gap * (actionCount - 1) - first) / (actionCount - 1);
     let x = left;
     for (let index = 0; index < actionCount; index++) {
       const width = index === 0 ? first : rest;
-      actions.push(box(x + width / 2, actionY, width, log.height));
+      actions.push(box(x + width / 2, actionY, width, anchor.height));
       x += width + gap;
     }
   }
@@ -172,16 +198,17 @@ export function battlePanelLayout(frame: ResponsiveFrame, rowCount: number, acti
 }
 
 /**
- * 面板一屏最多能放几个选项（按两列、至少两行算）。上限以「不压到立绘/名牌/物品栏」为准：
+ * 面板一屏最多能放几个选项（按列数算行）。上限以「不压到立绘/名牌/物品栏」为准：
  * 竖屏时面板在立绘正下方，空间是命令区底边到我方立绘/名牌底边之间（这段空间已包括操作行）；
  * 横屏时面板在右列，空间是命令区底边到物品栏底边。
  */
 export function battlePanelRowCapacity(frame: ResponsiveFrame): number {
   const layout = battleLayout(frame);
-  const gridCols = 2;
+  const cols = layout.commandColumns;
   const rowH = COMMAND_H;
   const rowGap = SPACE.md;
-  const bottomEdge = layout.commands[2].y - rowH / 2;
+  const lastRowIndex = (Math.ceil(4 / cols) - 1) * cols;
+  const bottomEdge = layout.commands[lastRowIndex]!.y - rowH / 2;
   const ceiling =
     frame.mode === "landscape"
       ? layout.items.y - layout.items.height / 2 - SPACE.sm
@@ -192,7 +219,7 @@ export function battlePanelRowCapacity(frame: ResponsiveFrame): number {
   // 一行操作行（高 LOG_H）要占在最上面。
   const usable = ceiling - bottomEdge - LOG_H - rowGap;
   const rows = Math.max(2, Math.floor((usable + rowGap) / (rowH + rowGap)));
-  return rows * gridCols;
+  return rows * cols;
 }
 
 /**

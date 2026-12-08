@@ -33,8 +33,11 @@ describe("design tokens", () => {
       expect(sizes[i], `step ${i}`).toBeGreaterThan(sizes[i - 1]);
     }
     // B5b：在 390 宽手机（缩放约 0.52）上正文要 ≥14 px、说明 ≥10 px，所以设计像素正文 ≥27、说明 ≥20。
-    expect(TYPE.body).toBeGreaterThanOrEqual(27);
-    expect(TYPE.caption).toBeGreaterThanOrEqual(24);
+    // 2026-12-08：说明抬到 28–32 区间下沿，正文跟着抬到 32；两者都要在大屏上仍有层级差。
+    expect(TYPE.body).toBeGreaterThanOrEqual(30);
+    expect(TYPE.caption).toBeGreaterThanOrEqual(28);
+    expect(TYPE.caption).toBeLessThanOrEqual(32);
+    expect(TYPE.body - TYPE.caption).toBeGreaterThanOrEqual(2);
     expect(TYPE.lineHeightRatio).toBeGreaterThanOrEqual(1.2);
   });
 

@@ -15036,15 +15036,21 @@ function formatBoonHint(kind, value, place = "shop") {
 function formatBoonTaken(name, hint) {
   return `\u5E26\u8D70${name}\u3002${hint}`;
 }
-function formatRunHarvest(opts) {
-  const parts = [`\u89C1 ${opts.seen}`, `\u6536 ${opts.caught}`];
+function runHarvestLines(opts) {
+  const lines = [
+    { label: "\u89C1", value: String(opts.seen) },
+    { label: "\u6536", value: String(opts.caught) }
+  ];
   if (opts.candy > 0) {
-    parts.push(`\u7075\u7CD6 ${opts.candy}`);
+    lines.push({ label: "\u7075\u7CD6", value: String(opts.candy) });
   }
   if (opts.unlocked) {
-    parts.push("\u65B0\u89E3\u9501");
+    lines.push({ label: "", value: "\u65B0\u89E3\u9501" });
   }
-  return parts.join("  ");
+  return lines;
+}
+function formatRunHarvest(opts) {
+  return runHarvestLines(opts).map((line) => line.label ? `${line.label} ${line.value}` : line.value).join("  ");
 }
 function formatRunSummary(opts) {
   const tables = loadTables();
@@ -17959,11 +17965,21 @@ var RunController = class {
   outcomeView(kind) {
     const slice = this.slice;
     const won = this.forcedWin ?? (slice ? slice.phase === "victory" : false);
+    const account = this.account();
+    const harvest = runHarvestLines({
+      seen: account.seenIds.length,
+      caught: account.codex.length,
+      candy: Object.values(account.candy).reduce((sum, value) => sum + value, 0)
+    });
+    const details = [
+      ...slice ? [{ label: "\u6CE2", value: String(slice.run.wave) }] : [],
+      ...harvest
+    ];
     return selectOutcome({
       won: kind === "victory" ? true : kind === "defeat" ? false : won,
       wave: slice?.run.wave ?? 0,
       gold: slice?.run.gold ?? 0,
-      details: slice ? [{ label: "\u6CE2", value: String(slice.run.wave) }] : [],
+      details,
       committed: this.committed,
       hatched: kind === "hatch" ? [{ label: "\u5B75\u51FA", value: slice?.run.starterId ?? "" }] : [],
       art: "ready"
@@ -18100,6 +18116,7 @@ export {
   redeemVoucher,
   remoteManifest,
   resolveProductStart,
+  runHarvestLines,
   runSim,
   runUiSmoke,
   saveAccountLocal,

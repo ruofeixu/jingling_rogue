@@ -141,26 +141,34 @@ export function makeButton(parent: Node, opts: ButtonOptions, onTap?: () => void
   labelNode.addComponent(UITransform);
   labelNode.setPosition(labelX, 0, 0);
   const label = labelNode.addComponent(Label);
-  // 按钮上只写动作名；禁用原因放在按钮里下半部一行小字，不和动作名挤在一行。
-  const reason = opts.action.enabled || opts.showReason === false ? "" : (opts.action.disabledReason ?? "");
+  // 禁用原因：换行 + 自适应高度，不再把一整句缩成一行看不清的小字。
+  // 一行放不下时按行高往下长（宁可压出按钮框也不缩字）；
+  // 列表行把 showReason 关掉，同一句原因不会在每行重复。
+  const reasonFont = TYPE.caption * (opts.textScale ?? 1);
+  const reasonText = opts.action.enabled || opts.showReason === false ? "" : (opts.action.disabledReason ?? "");
   label.string = opts.action.label;
   label.fontSize = TYPE.body * (opts.textScale ?? 1);
   label.lineHeight = label.fontSize * TYPE.lineHeightRatio;
-  if (reason) {
-    labelNode.setPosition(labelX, opts.height * 0.14, 0);
+  if (reasonText) {
+    labelNode.setPosition(labelX, opts.height * 0.18, 0);
+    const reasonWidth = opts.width - SPACE.md;
     const reasonNode = new Node("reason");
     reasonNode.layer = parent.layer;
     node.addChild(reasonNode);
-    reasonNode.addComponent(UITransform).setContentSize(opts.width - SPACE.md, TYPE.caption * TYPE.lineHeightRatio);
-    reasonNode.setPosition(labelX, -opts.height * 0.24, 0);
+    const reasonTransform = reasonNode.addComponent(UITransform);
+    // 顶边对齐：RESIZE_HEIGHT 从顶往下长，标题那行不会被原因挤歪。
+    reasonTransform.setAnchorPoint(0.5, 1);
+    reasonTransform.setContentSize(reasonWidth, reasonFont * TYPE.lineHeightRatio);
+    reasonNode.setPosition(labelX, -opts.height * 0.5 + SPACE.xs, 0);
     const reasonLabel = reasonNode.addComponent(Label);
-    reasonLabel.string = reason;
-    reasonLabel.fontSize = TYPE.caption * (opts.textScale ?? 1);
-    reasonLabel.lineHeight = reasonLabel.fontSize * TYPE.lineHeightRatio;
+    reasonLabel.string = reasonText;
+    reasonLabel.fontSize = reasonFont;
+    reasonLabel.lineHeight = reasonFont * TYPE.lineHeightRatio;
     reasonLabel.color = color(COLOR.muted);
     reasonLabel.horizontalAlign = Label.HorizontalAlign.CENTER;
-    reasonLabel.verticalAlign = Label.VerticalAlign.CENTER;
-    reasonLabel.overflow = Label.Overflow.SHRINK;
+    reasonLabel.verticalAlign = Label.VerticalAlign.TOP;
+    reasonLabel.overflow = Label.Overflow.RESIZE_HEIGHT;
+    reasonLabel.enableWrapText = true;
     applyUiFont(reasonLabel);
   }
   // 朱砂底配宣纸色字（墨字压朱砂只有 2.29:1），其余墨字；禁用淡墨。

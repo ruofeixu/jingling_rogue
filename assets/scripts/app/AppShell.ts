@@ -18,6 +18,7 @@ import {
   buildEggsModel,
   buildGlossaryModel,
   buildSettingsModel,
+  settingsTabName,
   buildBattleModel,
   buildOverlayModel,
   preferOverlayId,
@@ -500,7 +501,7 @@ export class AppShell extends Component {
       this.route(intent.to);
       return;
     }
-    if (this.applyLobbyUi(intent.command, intent.payload)) {
+    if (this.applyLobbyUi(intent.command, intent.payload, actionId)) {
       return;
     }
     // command 意图：接真实回合驱动。有 controller 就执行并重投影；否则退回演示日志。
@@ -550,11 +551,37 @@ export class AppShell extends Component {
     console.log("[AppShell] command", intent.command, JSON.stringify(intent.payload));
   }
 
+  /** 刚点的这一下要有回声：已选中 / 已变更 / 已保存。文字由列表壳显示，壳层只管写。 */
+  private feedback: string | null = null;
+  private feedbackScreen: string | null = null;
+
+  private setFeedback(screenId: string, text: string): void {
+    this.feedback = text;
+    this.feedbackScreen = screenId;
+  }
+
+  /** 当前页里某个 action id 的中文标签；找不到就退回动作参数。 */
+  private actionLabel(actionId: string | null | undefined, fallback: string): string {
+    const model = this.model;
+    if (model && actionId) {
+      const hit = [model.primaryAction, ...model.secondaryActions].find((row) => row?.id === actionId);
+      if (hit) {
+        return hit.label;
+      }
+    }
+    return fallback;
+  }
+
   /** 大厅里只改瞬时 UI 的动作：分组、词条、契录详情、翻页。不进 core。 */
-  private applyLobbyUi(command: string, payload: Readonly<Record<string, string>>): boolean {
+  private applyLobbyUi(
+    command: string,
+    payload: Readonly<Record<string, string>>,
+    actionId?: string,
+  ): boolean {
     if (command === "settings.select-tab") {
       if (payload.tab) {
         this.settingsTab = payload.tab;
+        this.setFeedback("settings", `已选中 ${settingsTabName(payload.tab)}`);
       }
       this.route("settings");
       return true;
@@ -562,6 +589,7 @@ export class AppShell extends Component {
     if (command === "glossary.open-term") {
       if (payload.arg) {
         this.glossaryTerm = payload.arg;
+        this.setFeedback("glossary", `已选中 ${this.actionLabel(actionId, payload.arg)}`);
       }
       this.route("glossary");
       return true;
@@ -574,6 +602,7 @@ export class AppShell extends Component {
     if (command === "achievements.claim") {
       if (payload.arg) {
         this.achievementId = payload.arg;
+        this.setFeedback("achievements", `已选中 ${this.actionLabel(actionId, payload.arg)}`);
       }
       this.route("achievements");
       return true;
@@ -586,6 +615,7 @@ export class AppShell extends Component {
     if (command === "codex-list.open-entry") {
       if (payload.arg) {
         this.codexId = payload.arg;
+        this.setFeedback("codex-entry", `已选中 ${this.actionLabel(actionId, payload.arg)}`);
       }
       this.route("codex-entry");
       return true;
@@ -600,6 +630,7 @@ export class AppShell extends Component {
       return true;
     }
     if (command === "stats.refresh") {
+      this.setFeedback("stats", "已刷新");
       this.route("stats");
       return true;
     }
@@ -610,6 +641,12 @@ export class AppShell extends Component {
   private afterCommand(command: string): void {
     if (!this.runController) {
       return;
+    }
+    // 设置页点了就要看得见：切换写「已变更」，保存写「已保存」。
+    if (command === "settings.toggle") {
+      this.setFeedback("settings", "已变更");
+    } else if (command === "settings.save") {
+      this.setFeedback("settings", "已保存");
     }
     const next = routeAfterCommand({
       command,
@@ -732,6 +769,10 @@ export class AppShell extends Component {
     const prev = this.lastMountedRoute;
     if (screenId === "starter" && prev !== "starter") {
       this.starterArt = "ready";
+    }
+    if (this.feedbackScreen !== null && this.feedbackScreen !== screenId) {
+      this.feedback = null;
+      this.feedbackScreen = null;
     }
     this.cameFromBattle = prev !== null && BATTLE_BG.has(prev);
     const changed = prev !== null && screenId !== prev && !(BATTLE_BG.has(prev) && BATTLE_BG.has(screenId));
@@ -988,6 +1029,7 @@ export class AppShell extends Component {
       this.overlayScreen.mount(host, this.model, {
         viewport: this.viewport,
         textScale: this.textScale,
+        reduceMotion: this.reduceMotion,
         onAction: (id) => this.dispatch(id),
       });
       return;
@@ -1039,6 +1081,7 @@ export class AppShell extends Component {
       this.starterScreen.mount(host, starterModel, {
         viewport: this.viewport,
         textScale: this.textScale,
+        reduceMotion: this.reduceMotion,
         onAction: (id) => this.dispatch(id),
         onArtFail: () => this.noteStarterArtFailed(),
       });
@@ -1054,6 +1097,7 @@ export class AppShell extends Component {
           textScale: this.textScale,
           // 存档页的主行动就是槽1，要和其余槽排在同一个列表里。
           primaryInList: this.routeId === "slots",
+          ...(this.feedback ? { feedback: this.feedback } : {}),
           onAction: (id) => this.dispatch(id),
         });
         this.mountBack(host);

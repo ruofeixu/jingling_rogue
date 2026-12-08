@@ -8,6 +8,8 @@ export interface LobbyRenderOptions {
   readonly onAction?: (actionId: string) => void;
   readonly maxRows?: number;
   readonly primaryInList?: boolean;
+  /** 刚发生的一次点按反馈（已选中 / 已变更 / 已保存），只在同页重挂之间保留。 */
+  readonly feedback?: string;
 }
 
 /**
@@ -24,6 +26,7 @@ export class LobbyScreen {
       onAction: opts.onAction,
       maxRows: opts.maxRows,
       primaryInList: opts.primaryInList,
+      ...(opts.feedback ? { feedback: opts.feedback } : {}),
     });
   }
 

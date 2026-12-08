@@ -34,11 +34,12 @@ export type ColorToken = keyof typeof COLOR;
 
 /**
  * 字号（设计像素）。B5b 调大：390 宽手机上缩放约 0.52，正文 28 → 约 15 px、说明 24 → 约 12.5 px。
- * display 只给游戏名（书法字），title 给页面大标题。
+ * 2026-12-08 再抬一档：说明 24 → 28（390 宽手机上约 14.5 px），正文 28 → 32（约 16.6 px），
+ * 说明不再靠 SHRINK 缩成一行小字。display 只给游戏名（书法字），title 给页面大标题。
  */
 export const TYPE = Object.freeze({
-  caption: 24,
-  body: 28,
+  caption: 28,
+  body: 32,
   title: 40,
   display: 76,
   lineHeightRatio: 1.35,

@@ -35,6 +35,10 @@ export class OverlayScreen {
               if (!hit.actionId.endsWith(".confirm")) {
                 return false;
               }
+              if (this.sealToken?.isValid) {
+                // 正在飞：吞掉这次点击，等落定那一回调再下发，不重复。
+                return true;
+              }
               // 收契页没有立绘：落点取列表面板上缘中间，读起来像扔向对面。
               const height = hit.parent.getComponent(UITransform)?.contentSize.height ?? 0;
               const target: SealEchoPoint = { x: 0, y: height / 2 - SPACE.lg };

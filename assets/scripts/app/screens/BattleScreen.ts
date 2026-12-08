@@ -298,6 +298,10 @@ export class BattleScreen {
               // 收契确认：镇物先飞向对手立绘，落定后才下发命令（时长全取 core 的 CATCH_FX）。
               // 减少动效时 playSealEcho 返回 null，这里立即下发。
               if (panel.model.screenId === "catch" && action.id.endsWith(".confirm")) {
+                // 回声还没落定：这次点击不再叠一颗，也不重复下发。
+                if (this.sealToken?.isValid) {
+                  return;
+                }
                 const token = playSealEcho(root, {
                   from: { x: slot.x, y: slot.y },
                   to: { x: battle.foeArt.x, y: battle.foeArt.y },

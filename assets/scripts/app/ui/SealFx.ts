@@ -1,4 +1,4 @@
-import { Color, Graphics, Node, UITransform, Vec3, tween } from "cc";
+import { Color, Graphics, Node, Tween, UITransform, Vec3, tween } from "cc";
 import { CATCH_FX, catchFxDuration, catchFxPhase } from "../../vendor/jinglingCore";
 import { COLOR, SPACE, type Rgb } from "../../vendor/jinglingPresentation";
 
@@ -102,10 +102,14 @@ export function playSealEcho(parent: Node, opts: SealEchoOptions): Node | null {
   return token;
 }
 
-/** 卸载时收掉仍在跑的镇物回声，免得 tween 追着已销毁的节点走。 */
+/**
+ * 卸载时收掉仍在跑的镇物回声：先停 tween 再销毁。
+ * 只销毁不停 tween 的话，落定那一下还会回调 onSettle，在已经换页之后又下发一次命令。
+ */
 export function stopSealEcho(nodes: readonly (Node | null)[]): void {
   for (const node of nodes) {
     if (node && node.isValid) {
+      Tween.stopAllByTarget(node);
       node.destroy();
     }
   }

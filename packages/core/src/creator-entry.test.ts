@@ -102,6 +102,28 @@ describe("creator-entry bridge", () => {
     expect(boot).not.toContain('hud.message.height, 12)');
   });
 
+  it("drives the product battle screen from the same HIT_FX table", () => {
+    const scripts = join(fileURLToPath(new URL(".", import.meta.url)), "../../../assets/scripts");
+    const screen = readFileSync(join(scripts, "app/screens/BattleScreen.ts"), "utf8");
+    const fx = readFileSync(join(scripts, "app/ui/HitFx.ts"), "utf8");
+
+    // 发货 BattleScreen 自己不再写时长：闪白读 core 的 HIT_FX，扑击/抖动/压扁走 HitFx。
+    expect(screen).toContain("HIT_FX.flashDim");
+    expect(screen).toContain("HIT_FX.flashEnd");
+    expect(screen).toContain("lungeFighter(");
+    expect(screen).toContain("shakeAndSquash(");
+    expect(screen).toContain("motionDurationMs(");
+    expect(fx).toContain("HIT_FX.lungeOut");
+    expect(fx).toContain("HIT_FX.lungeBack");
+    expect(fx).toContain("HIT_FX.shakeStep");
+    expect(fx).toContain("HIT_FX.squash");
+    expect(fx).toContain("motionDurationMs(");
+    // 时长就在 core 一处：渲染层不得再钉一份数字。
+    expect(fx).not.toMatch(/\b0\.(05|12|16|08|26)\b/);
+    expect(screen.toLowerCase()).not.toContain("phaser");
+    expect(fx.toLowerCase()).not.toContain("phaser");
+  });
+
   it("fits portraits without ellipse pads", () => {
     const scripts = join(fileURLToPath(new URL(".", import.meta.url)), "../../../assets/scripts");
     const paint = readFileSync(join(scripts, "ui/paint.ts"), "utf8");

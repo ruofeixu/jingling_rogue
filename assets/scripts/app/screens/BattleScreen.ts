@@ -15,8 +15,9 @@ import {
   type Viewport,
 } from "../../vendor/jinglingPresentation";
 import { attachPortraitSprite } from "../../ui/portrait";
-import { portraitFacesLeft, type BattleItemView } from "../../vendor/jinglingCore";
+import { HIT_FX, portraitFacesLeft, type BattleItemView } from "../../vendor/jinglingCore";
 import { makeButton } from "../ui/Button.ts";
+import { lungeFighter, shakeAndSquash, stopFighterFx } from "../ui/HitFx.ts";
 import { mountItemStrip } from "../ui/ItemStrip.ts";
 import { makeHpBar, type HpBarHandle, type HpBarTone } from "../ui/HpBar.ts";
 import { playInkSplash } from "../ui/InkSplash.ts";
@@ -85,6 +86,9 @@ export class BattleScreen {
   private hitWord: "" | "克制" | "受制" = "";
   private textScale = 1;
   private allyArt: Node | null = null;
+  private foeArt: Node | null = null;
+  /** 这一帧里谁掉了血：装备时两侧立绘还没都挂上，先记下来，都挂完了再一起播。 */
+  private readonly pendingHits: ("ally" | "foe")[] = [];
 
   mount(parent: Node, model: BattleMountModel, opts: BattleRenderOptions): Node {
     this.unmount();
@@ -100,6 +104,16 @@ export class BattleScreen {
     root.layer = parent.layer;
     parent.addChild(root);
     this.root = root;
+
+    // 战斗页空地热区：点空处不静默，把“该点哪个控件”写进战况。选择面板的选项占满了
+    // 命令区和战况栏，没有地方显示这句，所以只在命令页放。
+    if (!opts.panel && opts.onAction) {
+      const miss = new Node("battle-miss");
+      miss.layer = root.layer;
+      root.addChild(miss);
+      miss.addComponent(UITransform).setContentSize(frame.content.width, frame.content.height);
+      miss.on(Node.EventType.TOUCH_END, () => opts.onAction?.("battle.miss"), miss);
+    }
 
     const top = makePanel(root, {
       name: "top-bar",
@@ -136,6 +150,8 @@ export class BattleScreen {
       foeTap && opts.onAction ? () => opts.onAction?.(foeTap) : undefined,
     );
     this.placeFighter(root, "ally", model.plates.ally, layout.allyArt, layout.allyPlate, flipAlly, scale, reduceMotion);
+    // 两侧都就位后再播回声：掉血那一下的出手方扑击、挨打方抖动压扁。
+    this.playHitEcho(reduceMotion);
 
     if (logText) {
       const log = makePanel(root, {
@@ -296,7 +312,10 @@ export class BattleScreen {
       Tween.stopAllByTarget(state);
     }
     this.ratioStates.length = 0;
+    stopFighterFx([this.allyArt, this.foeArt]);
     this.allyArt = null;
+    this.foeArt = null;
+    this.pendingHits.length = 0;
     if (!this.root) {
       return;
     }
@@ -331,6 +350,8 @@ export class BattleScreen {
     attachPortraitSprite(holder, plate.spiritId, art.width, art.height);
     if (side === "ally") {
       this.allyArt = holder;
+    } else {
+      this.foeArt = holder;
     }
 
     const panel = makePanel(root, {
@@ -456,8 +477,32 @@ export class BattleScreen {
       const opacity = art.getComponent(UIOpacity) ?? art.addComponent(UIOpacity);
       Tween.stopAllByTarget(opacity);
       opacity.opacity = 255;
-      const flash = motionDurationMs(MOTION.fast, reduceMotion) / 1000 / this.battleSpeed;
-      tween(opacity).to(flash / 2, { opacity: 120 }).to(flash / 2, { opacity: 255 }).start();
+      // 闪白全长取自 core 的 HIT_FX（秒），减少动效时压到上限；倍速只缩短播放。
+      const dim = motionDurationMs(HIT_FX.flashDim * 1000, reduceMotion) / 1000 / this.battleSpeed;
+      const back = motionDurationMs((HIT_FX.flashEnd - HIT_FX.flashDim) * 1000, reduceMotion) / 1000 / this.battleSpeed;
+      tween(opacity).to(dim, { opacity: 120 }).to(back, { opacity: 255 }).start();
+      // 回声记在队列里：一侧掉血时另一侧（出手方）的立绘可能还没挂上。
+      this.pendingHits.push(side);
+    }
+  }
+
+  /**
+   * 打中有回声：挨打方抖动＋压扁，出手方朝对手扑一下。两侧同一回合都掉血时只抖不扑，
+   * 免得两条 tween 抢同一个节点。时长都从 core 的 HIT_FX 来，走 reduce-motion 上限。
+   */
+  private playHitEcho(reduceMotion: boolean): void {
+    const hits = this.pendingHits.splice(0);
+    const both = hits.includes("ally") && hits.includes("foe");
+    for (const side of hits) {
+      const defender = side === "ally" ? this.allyArt : this.foeArt;
+      if (defender) {
+        shakeAndSquash(defender, reduceMotion, this.battleSpeed);
+      }
+      const attacker = side === "ally" ? this.foeArt : this.allyArt;
+      if (attacker && !both) {
+        // 我方面朝对手（右上），敌方面朝我方（左下）。
+        lungeFighter(attacker, side === "foe", reduceMotion, this.battleSpeed);
+      }
     }
   }
 }

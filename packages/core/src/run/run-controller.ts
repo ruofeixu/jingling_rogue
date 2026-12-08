@@ -34,7 +34,15 @@ import {
 /** 发货入口的自动存档槽：每局都写这里（界面显示为"槽1 • 当前旅途"）。 */
 export const CURRENT_RUN_SLOT = 0;
 import { stockForWave, rerollCost } from "../shop/shop.ts";
-import { formatBoonHint, formatBoonTaken, formatEncounterHint, formatSealResult, formatStrike } from "../ui/copy.ts";
+import {
+  formatBattleNudge,
+  formatBoonHint,
+  formatBoonTaken,
+  formatEncounterHint,
+  formatMiss,
+  formatSealResult,
+  formatStrike,
+} from "../ui/copy.ts";
 import { getArt } from "../tables/load-tables.ts";
 import { hatchEgg, hatchReady, redeemVoucher, useEggMachine, type EggMachineKind, type VoucherTier } from "../meta/eggs.ts";
 import { utcDateStamp } from "./modes/daily.ts";
@@ -77,6 +85,22 @@ function isVoucherTier(value: string): value is VoucherTier {
 
 function isEggMachineKind(value: string): value is EggMachineKind {
   return value === "lineage" || value === "eggArt" || value === "form";
+}
+
+/** 点空处要说清该点哪个控件：页名优先，其次看战斗在等什么。 */
+const MISS_TOKEN: Record<string, string> = {
+  battle: "command",
+  arts: "arts",
+  switch: "switch",
+  party: "switch",
+  target: "target",
+};
+
+function missToken(screen: string | undefined, waitingFor: string | null | undefined): string | undefined {
+  if (screen === "battle" || screen === undefined) {
+    return waitingFor === "switch" || waitingFor === "target" ? waitingFor : "command";
+  }
+  return MISS_TOKEN[screen];
 }
 
 /** 收契弹层的行 id 形如 `seal-<档位>`（见 selectBattleOverlays）。 */
@@ -155,6 +179,10 @@ export class RunController {
       case "battle.art":
         // 只打开术法弹层（由路由负责），不出招。
         this.pendingArtId = null;
+        return;
+      case "battle.miss":
+        // 点空处：不静默吞掉，把该点哪个控件写成一句战况。
+        this.noteMiss(payload.screen);
         return;
       case "arts.pick":
         // 选术仅记录选择；真正出术由 arts.confirm 完成
@@ -267,6 +295,14 @@ export class RunController {
   private pendingTargetId: string | null = null;
   private pendingSwitchId: string | null = null;
   private pendingSealTier: number | null = null;
+
+  /**
+   * 点空处：把“该点哪个控件”（术／术签／名字／精怪）写成一句战况。
+   * `screen` 是当前发货页（battle / arts / switch / party / bag / target / catch）。
+   */
+  noteMiss(screen?: string): void {
+    this.log = formatMiss(missToken(screen, this.battle?.waitingFor));
+  }
 
   useArt(artId: string, targetId?: string): void {
     const battle = this.battle;
@@ -863,8 +899,39 @@ export class RunController {
         kind: this.battle.kind,
       } as never,
       this.requireSlice().run as never,
-      this.log,
+      this.battleLog(),
     );
+  }
+
+  /** 战况末尾追加“可换人／可用囊”。与 PreviewApp 同一条规则、同一条去重。 */
+  private battleLog(): string {
+    const log = this.log;
+    const nudge = this.battleNudge();
+    return nudge && !log.includes(nudge) ? `${log} ${nudge}`.trim() : log;
+  }
+
+  /** 战况尾巴上的建议：手上全受制而后援更能打时提“换人”，血少而有药时提“囊”。 */
+  private battleNudge(): string {
+    const battle = this.battle;
+    if (!battle || battle.waitingFor !== "command") {
+      return "";
+    }
+    const arts = loadTables().arts;
+    const affinitiesOf = (artIds: readonly string[]): Affinity[] =>
+      artIds
+        .map((artId) => arts.find((row) => row.id === artId)?.affinity)
+        .filter((affinity): affinity is Affinity => affinity !== undefined);
+    const active = battle.active;
+    return formatBattleNudge({
+      foeAffinities: [...battle.foe.affinities],
+      activeArts: affinitiesOf(active.artIds),
+      benchArts: battle.party
+        .filter((_, index) => index !== battle.activeIndex)
+        .filter((member) => member.hp > 0)
+        .map((member) => affinitiesOf(member.artIds)),
+      hpRatio: active.maxHp > 0 ? active.hp / active.maxHp : 0,
+      potions: battle.potions,
+    });
   }
 
   overlaysView(): BattleOverlaysView {

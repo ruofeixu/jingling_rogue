@@ -11799,6 +11799,12 @@ function resolveLiveRunAction(actionId) {
       }
     }
   }
+  const missScreens = ["battle", ...OVERLAY_NS];
+  for (const screen of missScreens) {
+    if (actionId === `${screen}.miss`) {
+      return command("battle.miss", { screen });
+    }
+  }
   for (const [prefix, name] of [
     ["shop.buy.", "shop.buy"],
     ["map.enter.", "map.enter"],
@@ -11883,6 +11889,8 @@ function routeAfterCommand(input) {
       return "bag";
     case "overlay.cancel":
       return input.phase === "catch" ? "catch" : "battle";
+    case "battle.miss":
+      return input.current;
     default:
       break;
   }

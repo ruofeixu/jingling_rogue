@@ -14823,6 +14823,9 @@ function formatMiss(waitingFor) {
   if (waitingFor === "arts") {
     return "\u70B9\u7A7A\u5904\u65E0\u4E8B\u3002\u8BF7\u70B9\u672F\u7B7E\u3002";
   }
+  if (waitingFor === "target") {
+    return "\u70B9\u7A7A\u5904\u65E0\u4E8B\u3002\u8BF7\u70B9\u8981\u6253\u7684\u90A3\u53EA\u7CBE\u602A\u3002";
+  }
   return "\u70B9\u7A7A\u5904\u65E0\u4E8B\u3002\u8BF7\u70B9\u9AD8\u4EAE\u7684\u6307\u4EE4\u3002";
 }
 function formatSpentArt(name) {
@@ -16599,10 +16602,18 @@ function catchFxDuration() {
 
 // src/ui/hit-fx.ts
 var HIT_FX = {
+  /** 闪白最亮的第一段（秒）。 */
   flashDim: 0.08,
+  /** 闪白全长（秒）；第二段是 flashEnd - flashDim。 */
   flashEnd: 0.26,
+  /** 出手扑击去程（秒）。 */
   lungeOut: 0.12,
-  lungeBack: 0.16
+  /** 出手扑击回程（秒）。 */
+  lungeBack: 0.16,
+  /** 挨打抖动每一步（秒）：左右各一步。 */
+  shakeStep: 0.05,
+  /** 挨打抖完收回原位、压扁回弹的总时长（秒）。 */
+  squash: 0.12
 };
 function hitFxDuration() {
   return HIT_FX.flashEnd;
@@ -17129,6 +17140,19 @@ function isVoucherTier(value) {
 function isEggMachineKind(value) {
   return value === "lineage" || value === "eggArt" || value === "form";
 }
+var MISS_TOKEN = {
+  battle: "command",
+  arts: "arts",
+  switch: "switch",
+  party: "switch",
+  target: "target"
+};
+function missToken(screen, waitingFor) {
+  if (screen === "battle" || screen === void 0) {
+    return waitingFor === "switch" || waitingFor === "target" ? waitingFor : "command";
+  }
+  return MISS_TOKEN[screen];
+}
 function sealTierOf(id) {
   const match = /^seal-(\d+)$/.exec(id ?? "");
   return match ? Number(match[1]) : null;
@@ -17188,6 +17212,9 @@ var RunController = class {
         return this.loadSlotFromCommand(payload.arg ?? payload.id ?? "");
       case "battle.art":
         this.pendingArtId = null;
+        return;
+      case "battle.miss":
+        this.noteMiss(payload.screen);
         return;
       case "arts.pick":
         this.pendingArtId = payload.id ?? null;
@@ -17295,6 +17322,13 @@ var RunController = class {
   pendingTargetId = null;
   pendingSwitchId = null;
   pendingSealTier = null;
+  /**
+   * 点空处：把“该点哪个控件”（术／术签／名字／精怪）写成一句战况。
+   * `screen` 是当前发货页（battle / arts / switch / party / bag / target / catch）。
+   */
+  noteMiss(screen) {
+    this.log = formatMiss(missToken(screen, this.battle?.waitingFor));
+  }
   useArt(artId, targetId) {
     const battle = this.battle;
     if (!battle || battle.waitingFor !== "command") {
@@ -17825,8 +17859,31 @@ var RunController = class {
         kind: this.battle.kind
       },
       this.requireSlice().run,
-      this.log
+      this.battleLog()
     );
+  }
+  /** 战况末尾追加“可换人／可用囊”。与 PreviewApp 同一条规则、同一条去重。 */
+  battleLog() {
+    const log = this.log;
+    const nudge = this.battleNudge();
+    return nudge && !log.includes(nudge) ? `${log} ${nudge}`.trim() : log;
+  }
+  /** 战况尾巴上的建议：手上全受制而后援更能打时提“换人”，血少而有药时提“囊”。 */
+  battleNudge() {
+    const battle = this.battle;
+    if (!battle || battle.waitingFor !== "command") {
+      return "";
+    }
+    const arts = loadTables().arts;
+    const affinitiesOf = (artIds) => artIds.map((artId) => arts.find((row) => row.id === artId)?.affinity).filter((affinity) => affinity !== void 0);
+    const active = battle.active;
+    return formatBattleNudge({
+      foeAffinities: [...battle.foe.affinities],
+      activeArts: affinitiesOf(active.artIds),
+      benchArts: battle.party.filter((_, index) => index !== battle.activeIndex).filter((member) => member.hp > 0).map((member) => affinitiesOf(member.artIds)),
+      hpRatio: active.maxHp > 0 ? active.hp / active.maxHp : 0,
+      potions: battle.potions
+    });
   }
   overlaysView() {
     const battle = this.battle;

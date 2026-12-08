@@ -4,7 +4,7 @@
  * 壳层的瞬时 UI 状态（模式、初始、弹层选中项）按 AppShell 的同样规则在这里保留。
  */
 import { describe, expect, it } from "vitest";
-import { RunController, emptyAccount, resolveProductStart, type KvStore } from "@jingling/core";
+import { RunController, emptyAccount, loadTables, resolveProductStart, type KvStore } from "@jingling/core";
 import { resolveAction } from "./dispatch.ts";
 import { routeAfterCommand } from "./route-after.ts";
 import { buildBattleModel } from "./screens/battle.ts";
@@ -210,5 +210,66 @@ describe("B4 journey: quit mid-run, reopen, load the save, finish", () => {
     continuePlay(second);
     expect(second.route).toBe("title");
     expect(second.visited.has("victory") || second.visited.has("defeat")).toBe(true);
+  });
+});
+
+/** 发货链路里的战斗回声：点空处与战况尾巴都落在 BattleScreen 拿到的 model 上。 */
+describe("S0 战斗回声 rides the product path", () => {
+  function toBattle(seed: string): Journey {
+    const j = new Journey(seed);
+    j.click("title.start-run");
+    j.click("mode.select.sprint");
+    j.click("starter.pick.zao_li");
+    j.click("starter.confirm");
+    expect(j.route).toBe("battle");
+    return j;
+  }
+
+  function lines(j: Journey): string {
+    const model = j.model();
+    expect(model, "battle model").not.toBeNull();
+    return model!.lines.join("\n");
+  }
+
+  it("writes the miss copy into the battle lines instead of swallowing the tap", () => {
+    const j = toBattle("s0-miss");
+
+    j.click("battle.miss");
+
+    expect(j.route).toBe("battle");
+    expect(lines(j)).toMatch(/空处/);
+    expect(lines(j)).toMatch(/「术」/);
+  });
+
+  it("adds 换人 when every active art is weak and the bench hits harder", () => {
+    const j = toBattle("s0-switch");
+    const tables = loadTables();
+    const artOf = (affinity: string) => tables.arts.find((row) => row.affinity === affinity)!.id;
+    const battle = (j.controller as unknown as {
+      battle: {
+        foe: { affinities: string[] };
+        active: { artIds: string[] };
+        party: { instanceId: string; hp: number; artIds: string[] }[];
+        activeIndex: number;
+        potions: number;
+      };
+    }).battle;
+    battle.foe.affinities = ["tide"];
+    battle.active.artIds = [artOf("flame")];
+    battle.party.push({ instanceId: "bench-test", hp: 10, artIds: [artOf("wood")] });
+    battle.activeIndex = 0;
+
+    expect(lines(j)).toMatch(/换人/);
+  });
+
+  it("adds 囊 when the active spirit is under 0.4 hp and a potion is left", () => {
+    const j = toBattle("s0-bag");
+    const battle = (j.controller as unknown as {
+      battle: { active: { hp: number; maxHp: number }; potions: number };
+    }).battle;
+    battle.active.hp = Math.max(1, Math.round(battle.active.maxHp * 0.3));
+    battle.potions = 1;
+
+    expect(lines(j)).toMatch(/囊/);
   });
 });

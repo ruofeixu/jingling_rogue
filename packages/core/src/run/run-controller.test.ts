@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { forceOutcomeForTest, openMapForTest, openShopForTest } from "./run-controller-testkit.ts";
+import { forceOutcomeForTest, openMapForTest, openShopForTest, shapeBattleForTest } from "./run-controller-testkit.ts";
 import { RunController } from "./run-controller.ts";
 import { emptyAccount } from "./run-session.ts";
 import { resolveProductStart } from "./product-start.ts";
@@ -534,5 +534,63 @@ describe("RunController readable names (B3 #8)", () => {
       expect(row.label).not.toBe(row.id);
       expect(row.label).toMatch(/[一-鿿]/);
     }
+  });
+});
+
+/** 发货路径（RunController → BattleView → buildBattleModel）自己说话，不靠 PreviewApp。 */
+describe("RunController battle log copy (S0 战斗回声)", () => {
+  it("tells the player to switch when every active art is weak and the bench hits harder", () => {
+    const controller = newRun();
+    // 炎打潮受制（0.5），后援木打潮克制（2）。
+    shapeBattleForTest(controller, { foeAffinity: "tide", activeAffinity: "flame", benchAffinity: "wood" });
+
+    const log = controller.battleView()?.log ?? "";
+
+    expect(log).toMatch(/换人/);
+    expect(log).not.toMatch(/囊/);
+  });
+
+  it("tells the player to use the bag at 0.4 hp with a potion left", () => {
+    const controller = newRun();
+    shapeBattleForTest(controller, { foeAffinity: "flame", activeAffinity: "flame", hpRatio: 0.4, potions: 1 });
+
+    expect(controller.battleView()?.log ?? "").toMatch(/囊/);
+  });
+
+  it("drops the bag line above 0.4 hp or with no potions", () => {
+    const controller = newRun();
+    shapeBattleForTest(controller, { foeAffinity: "flame", activeAffinity: "flame", hpRatio: 0.41, potions: 1 });
+    expect(controller.battleView()?.log ?? "").not.toMatch(/囊/);
+
+    shapeBattleForTest(controller, { foeAffinity: "flame", activeAffinity: "flame", hpRatio: 0.2, potions: 0 });
+    expect(controller.battleView()?.log ?? "").not.toMatch(/囊/);
+  });
+
+  it("miss clicks name the control to tap instead of falling silent", () => {
+    const controller = newRun();
+
+    controller.execute("battle.miss", { screen: "arts" });
+    expect(controller.battleView()?.log ?? "").toMatch(/术签/);
+
+    controller.execute("battle.miss", { screen: "switch" });
+    expect(controller.battleView()?.log ?? "").toMatch(/名字/);
+
+    controller.execute("battle.miss", { screen: "target" });
+    expect(controller.battleView()?.log ?? "").toMatch(/精怪/);
+
+    controller.execute("battle.miss", { screen: "battle" });
+    expect(controller.battleView()?.log ?? "").toMatch(/「术」/);
+
+    controller.noteMiss();
+    expect(controller.battleView()?.log ?? "").toMatch(/空处/);
+  });
+
+  it("does not append the nudge twice when the log already carries it", () => {
+    const controller = newRun();
+    shapeBattleForTest(controller, { foeAffinity: "flame", activeAffinity: "flame", hpRatio: 0.2, potions: 1 });
+    const first = controller.battleView()?.log ?? "";
+
+    expect(controller.battleView()?.log ?? "").toBe(first);
+    expect(first.split("囊").length - 1).toBe(1);
   });
 });

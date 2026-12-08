@@ -21,7 +21,7 @@
 
 ## B. 打中动效（S1）
 
-- [x] `assets/scripts/app/ui/HitFx.ts`：`lungeFighter` / `shakeFighter` / `squashFighter`，时长读 `HIT_FX`，
+- [x] `assets/scripts/app/ui/HitFx.ts`：`lungeFighter` / `shakeAndSquash` / `stopFighterFx`，时长读 `HIT_FX`，
       减少动效过 `motionDurationMs`
 - [x] `BattleScreen.ts`：血量掉了就出手方扑击、挨打方抖动＋压扁；闪白改由 `HIT_FX.flashDim/flashEnd` 驱动，
       保留溅墨与飘字

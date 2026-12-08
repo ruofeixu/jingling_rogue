@@ -76,11 +76,18 @@ describe("battle panel layout (every in-battle choice shows on the battle scene,
       expect(battlePanelLayout(frame, 4, 2).skills).toEqual(battle.commands);
     });
 
-    it(`reads rows left to right, top to bottom at ${label}`, () => {
+    it(`reads rows in reading order at ${label}`, () => {
       const rows = battlePanelLayout(frame, 4, 2).skills;
-      expect(rows[0]!.y).toBeGreaterThan(rows[2]!.y);
-      expect(rows[0]!.x).toBeLessThan(rows[1]!.x);
-      expect(rows[0]!.y).toBe(rows[1]!.y);
+      if (battle.commandColumns === 1) {
+        // 横屏右列竖排：从上往下读，x 全都一样。
+        expect(rows[0]!.y).toBeGreaterThan(rows[1]!.y);
+        expect(rows[1]!.y).toBeGreaterThan(rows[2]!.y);
+        expect(rows[0]!.x).toBe(rows[1]!.x);
+      } else {
+        expect(rows[0]!.y).toBeGreaterThan(rows[2]!.y);
+        expect(rows[0]!.x).toBeLessThan(rows[1]!.x);
+        expect(rows[0]!.y).toBe(rows[1]!.y);
+      }
     });
   }
 });

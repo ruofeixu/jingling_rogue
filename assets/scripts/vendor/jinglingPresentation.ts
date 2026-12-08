@@ -10321,8 +10321,8 @@ var COLOR = Object.freeze({
   slip: rgb(THEME.slip)
 });
 var TYPE = Object.freeze({
-  caption: 24,
-  body: 28,
+  caption: 28,
+  body: 32,
   title: 40,
   display: 76,
   lineHeightRatio: 1.35
@@ -10533,6 +10533,30 @@ function buildStateModel(input) {
   });
 }
 
+// src/text-fit.ts
+function charUnits(text) {
+  let units = 0;
+  for (const char of text) {
+    units += /[\u2e80-\u9fff\u3000-\u303f\uff00-\uffef]/.test(char) ? 1 : 0.55;
+  }
+  return units;
+}
+function estimateTextLines(text, width, fontSize) {
+  if (!text) {
+    return 0;
+  }
+  return Math.max(1, Math.ceil(charUnits(text) * fontSize / Math.max(1, width)));
+}
+function splitSubcopy(lines) {
+  if (lines.length === 0) {
+    return [];
+  }
+  if (lines.length === 1) {
+    return [lines[0]];
+  }
+  return [lines[0], lines.slice(1).join(" \u2022 ")];
+}
+
 // src/responsive.ts
 function buildResponsiveFrame(viewport) {
   const columns = viewport.orientation === "landscape" ? 2 : 1;
@@ -10694,6 +10718,9 @@ var SETTINGS_TAB_NAMES = {
   play: "\u73A9\u6CD5",
   controls: "\u64CD\u4F5C"
 };
+function settingsTabName(tab) {
+  return SETTINGS_TAB_NAMES[tab] ?? tab;
+}
 function onOff(on) {
   return on ? "\u5F00" : "\u5173";
 }
@@ -10755,7 +10782,7 @@ function buildSettingsModel(input) {
   const tab = input.tab && input.view.tabs.includes(input.tab) ? input.tab : "general";
   const tabs = input.view.tabs.map((name) => ({
     id: `settings.tab.${name}`,
-    label: SETTINGS_TAB_NAMES[String(name)] ?? String(name),
+    label: settingsTabName(String(name)),
     ...name === tab ? { enabled: false, disabledReason: "\u5F53\u524D\u9879" } : {}
   }));
   const options = settingsOptionRows(tab, input.view.values);
@@ -10767,7 +10794,7 @@ function buildSettingsModel(input) {
     emptyHint: input.state === "empty" ? "\u6CA1\u6709\u53EF\u8C03\u6574\u7684\u9879\u76EE" : void 0,
     primaryAction: { id: LOBBY_ACTIONS.saveSettings, label: "\u4FDD\u5B58" },
     secondaryActions: [...tabs, ...options],
-    lines: [`${SETTINGS_TAB_NAMES[tab] ?? tab} ${options.length} \u9879`]
+    lines: [`${settingsTabName(tab)} ${options.length} \u9879`]
   });
 }
 function buildCodexListModel(input) {
@@ -11407,9 +11434,18 @@ var ITEM_SIZE = 48;
 function box(x, y, width, height) {
   return { x, y, width, height };
 }
-function commandGrid(originX, areaWidth, bottomY, pad) {
-  const commandW = (areaWidth - pad) / 2;
+function commandGrid(originX, areaWidth, bottomY, pad, columns) {
+  const commandW = columns === 1 ? areaWidth : (areaWidth - pad) / 2;
   const bottomRowY = bottomY + pad + COMMAND_H / 2;
+  if (columns === 1) {
+    const pitch = COMMAND_H + SPACE.md;
+    return [
+      box(originX, bottomRowY + pitch * 3, commandW, COMMAND_H),
+      box(originX, bottomRowY + pitch * 2, commandW, COMMAND_H),
+      box(originX, bottomRowY + pitch, commandW, COMMAND_H),
+      box(originX, bottomRowY, commandW, COMMAND_H)
+    ];
+  }
   const topRowY = bottomRowY + COMMAND_H + SPACE.md;
   const leftX = originX - areaWidth / 2 + commandW / 2;
   const rightX = originX + areaWidth / 2 - commandW / 2;
@@ -11440,29 +11476,32 @@ function battleLayout(frame) {
   const width = frame.content.width;
   const height = frame.content.height;
   const topBar = box(0, height / 2 - pad - TOP_H / 2, width - pad * 2, TOP_H);
+  const items = box(0, topBar.y - TOP_H / 2 - SPACE.sm - ITEM_BAR_H / 2, width - pad * 2, ITEM_BAR_H);
+  const columnStack = COMMAND_H * 4 + SPACE.md * 3;
+  const stackedColumns = columnStack + pad * 2 <= height ? 1 : 2;
   if (frame.mode === "landscape") {
     const columnW = (width - pad * 2 - pad) / 2;
     const rightX = width / 2 - pad - columnW / 2;
-    const commands2 = commandGrid(rightX, columnW, -height / 2, pad);
-    const commandTop2 = commands2[0].y + COMMAND_H / 2;
-    const log2 = box(rightX, commandTop2 + pad + LOG_H / 2, columnW, LOG_H);
-    const items2 = box(0, topBar.y - TOP_H / 2 - SPACE.sm - ITEM_BAR_H / 2, width - pad * 2, ITEM_BAR_H);
-    const fieldTop2 = items2.y - ITEM_BAR_H / 2 - SPACE.sm;
-    const fieldBottom2 = -height / 2 + pad;
+    const commands2 = commandGrid(rightX, columnW, -height / 2, pad, stackedColumns);
+    const itemsBottom = items.y - ITEM_BAR_H / 2;
+    const log2 = box(-width / 2 + pad + columnW / 2, -height / 2 + pad + LOG_H / 2, columnW, LOG_H);
+    const actionRow = box(rightX, itemsBottom - SPACE.sm - LOG_H / 2, columnW, LOG_H);
+    const fieldTop2 = itemsBottom - SPACE.sm;
+    const fieldBottom2 = log2.y + LOG_H / 2 + SPACE.sm;
     const fieldLeft = -width / 2 + pad;
-    const fieldRight = fieldLeft + columnW;
     return {
       topBar,
-      items: items2,
+      items,
       log: log2,
       commands: commands2,
-      ...fieldActors(fieldLeft, fieldRight, fieldTop2, fieldBottom2, columnW)
+      commandColumns: stackedColumns,
+      actionRow,
+      ...fieldActors(fieldLeft, fieldLeft + columnW, fieldTop2, fieldBottom2, columnW)
     };
   }
-  const commands = commandGrid(0, width - pad * 2, -height / 2, pad);
+  const commands = commandGrid(0, width - pad * 2, -height / 2, pad, 2);
   const commandTop = commands[0].y + COMMAND_H / 2;
   const log = box(0, commandTop + pad + LOG_H / 2, width - pad * 2, LOG_H);
-  const items = box(0, topBar.y - TOP_H / 2 - SPACE.sm - ITEM_BAR_H / 2, width - pad * 2, ITEM_BAR_H);
   const fieldTop = items.y - ITEM_BAR_H / 2 - SPACE.sm;
   const fieldBottom = log.y + LOG_H / 2 + pad;
   return {
@@ -11470,6 +11509,9 @@ function battleLayout(frame) {
     items,
     log,
     commands,
+    commandColumns: 2,
+    // 竖屏：操作行落在原战况栏的位置（就在命令区上方一行）。
+    actionRow: log,
     ...fieldActors(-width / 2 + pad, width / 2 - pad, fieldTop, fieldBottom, width)
   };
 }
@@ -11477,34 +11519,34 @@ function battlePanelLayout(frame, rowCount, actionCount) {
   const layout = battleLayout(frame);
   const cap = battlePanelRowCapacity(frame);
   const count = Math.max(0, Math.min(rowCount, cap));
-  const gridCols = 2;
+  const cols = layout.commandColumns;
   const base = layout.commands;
   const colW = base[0].width;
   const rowH = COMMAND_H;
   const rowGap = SPACE.md;
-  const totalRows = Math.ceil(count / gridCols);
-  const bottomRowY = base[2].y;
+  const totalRows = Math.ceil(count / cols);
+  const bottomRowY = base[(Math.ceil(4 / cols) - 1) * cols].y;
   const skills = [];
   for (let index = 0; index < count; index++) {
-    const col = index % gridCols;
-    const row = Math.floor(index / gridCols);
+    const col = index % cols;
+    const row = Math.floor(index / cols);
     const y = bottomRowY + (totalRows - 1 - row) * (rowH + rowGap);
     skills.push(box(col === 0 ? base[0].x : base[1].x, y, colW, rowH));
   }
-  const log = layout.log;
+  const anchor = layout.actionRow;
   const gap = SPACE.md;
-  const actionY = log.y + Math.max(0, totalRows - 2) * (rowH + rowGap);
+  const actionY = frame.mode === "landscape" ? anchor.y : anchor.y + Math.max(0, totalRows - 2) * (rowH + rowGap);
   const actions = [];
-  const left = log.x - log.width / 2;
+  const left = anchor.x - anchor.width / 2;
   if (actionCount <= 1) {
-    actions.push(box(log.x, actionY, log.width, log.height));
+    actions.push(box(anchor.x, actionY, anchor.width, anchor.height));
   } else {
-    const first = (log.width - gap * (actionCount - 1)) * (actionCount === 2 ? 0.6 : 0.4);
-    const rest = (log.width - gap * (actionCount - 1) - first) / (actionCount - 1);
+    const first = (anchor.width - gap * (actionCount - 1)) * (actionCount === 2 ? 0.6 : 0.4);
+    const rest = (anchor.width - gap * (actionCount - 1) - first) / (actionCount - 1);
     let x = left;
     for (let index = 0; index < actionCount; index++) {
       const width = index === 0 ? first : rest;
-      actions.push(box(x + width / 2, actionY, width, log.height));
+      actions.push(box(x + width / 2, actionY, width, anchor.height));
       x += width + gap;
     }
   }
@@ -11512,17 +11554,18 @@ function battlePanelLayout(frame, rowCount, actionCount) {
 }
 function battlePanelRowCapacity(frame) {
   const layout = battleLayout(frame);
-  const gridCols = 2;
+  const cols = layout.commandColumns;
   const rowH = COMMAND_H;
   const rowGap = SPACE.md;
-  const bottomEdge = layout.commands[2].y - rowH / 2;
+  const lastRowIndex = (Math.ceil(4 / cols) - 1) * cols;
+  const bottomEdge = layout.commands[lastRowIndex].y - rowH / 2;
   const ceiling = frame.mode === "landscape" ? layout.items.y - layout.items.height / 2 - SPACE.sm : Math.min(
     layout.allyArt.y - layout.allyArt.height / 2,
     layout.allyPlate.y - layout.allyPlate.height / 2
   ) - SPACE.sm;
   const usable = ceiling - bottomEdge - LOG_H - rowGap;
   const rows = Math.max(2, Math.floor((usable + rowGap) / (rowH + rowGap)));
-  return rows * gridCols;
+  return rows * cols;
 }
 function battleItemSlots(frame, count) {
   const bar = battleLayout(frame).items;
@@ -12199,6 +12242,7 @@ export {
   contentCenterOffset,
   contrastRatio,
   emptyOverlayStack,
+  estimateTextLines,
   expectedMatrix,
   fitsScaledText,
   hitAreaOk,
@@ -12217,6 +12261,8 @@ export {
   resolveAction,
   routeAfterCommand,
   selectRenderer,
+  settingsTabName,
+  splitSubcopy,
   starterLayout,
   thresholdFor,
   titleLayout,

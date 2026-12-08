@@ -84,6 +84,11 @@ const SETTINGS_TAB_NAMES: Readonly<Record<string, string>> = {
   controls: "操作",
 };
 
+/** 设置分组的中文名。壳层写"已选中 XX"时用同一份，不再各存一套。 */
+export function settingsTabName(tab: string): string {
+  return SETTINGS_TAB_NAMES[tab] ?? tab;
+}
+
 export interface SettingsModelInput extends BaseInput {
   readonly view: SettingsView;
   /** 当前分组。缺省通用。 */
@@ -157,7 +162,7 @@ export function buildSettingsModel(input: SettingsModelInput): ScreenModel {
   const tab = input.tab && input.view.tabs.includes(input.tab as never) ? input.tab : "general";
   const tabs: ScreenActionInput[] = input.view.tabs.map((name) => ({
     id: `settings.tab.${name}`,
-    label: SETTINGS_TAB_NAMES[String(name)] ?? String(name),
+    label: settingsTabName(String(name)),
     ...(name === tab ? { enabled: false, disabledReason: "当前项" } : {}),
   }));
   const options = settingsOptionRows(tab, input.view.values);
@@ -169,7 +174,7 @@ export function buildSettingsModel(input: SettingsModelInput): ScreenModel {
     emptyHint: input.state === "empty" ? "没有可调整的项目" : undefined,
     primaryAction: { id: LOBBY_ACTIONS.saveSettings, label: "保存" },
     secondaryActions: [...tabs, ...options],
-    lines: [`${SETTINGS_TAB_NAMES[tab] ?? tab} ${options.length} 项`],
+    lines: [`${settingsTabName(tab)} ${options.length} 项`],
   });
 }
 

@@ -594,3 +594,59 @@ describe("RunController battle log copy (S0 战斗回声)", () => {
     expect(first.split("囊").length - 1).toBe(1);
   });
 });
+
+describe("RunController outcome harvest (research §5 item 5)", () => {
+  function accountWithCandy(candy: number): ReturnType<typeof emptyAccount> {
+    const account = emptyAccount();
+    account.candy = candy > 0 ? { zao_li: candy } : {};
+    return account;
+  }
+
+  it("shows 见 / 收 on the defeat details of the shipping projection", () => {
+    const controller = new RunController();
+    controller.startRun({ seed: "harvest-defeat", starterId: "zao_li", mode: "classic" });
+    forceOutcomeForTest(controller, false);
+
+    const details = controller.outcomeView("defeat").details;
+    const text = details.map((line) => `${line.label} ${line.value}`.trim()).join(" ");
+
+    expect(text).toMatch(/见 [1-9]\d*/);
+    expect(text).toMatch(/收 1/);
+    // 没有灵糖时不出现这一行（0 也算“没有增量”）。
+    expect(text).not.toMatch(/灵糖/);
+  });
+
+  it("shows 灵糖 on the victory details when the account carries candy", () => {
+    const controller = new RunController();
+    controller.startRun({
+      seed: "harvest-victory",
+      starterId: "zao_li",
+      mode: "classic",
+      account: accountWithCandy(12),
+    });
+    forceOutcomeForTest(controller, true);
+
+    const details = controller.outcomeView("victory").details;
+    const candy = details.find((line) => line.label === "灵糖");
+    expect(candy?.value).toBe("12");
+    expect(details.some((line) => line.label === "波")).toBe(true);
+  });
+
+  it("keeps the wave line first and the harvest lines after it", () => {
+    const controller = new RunController();
+    controller.startRun({ seed: "harvest-order", starterId: "jing_zhu", mode: "classic" });
+    forceOutcomeForTest(controller, true);
+
+    const labels = controller.outcomeView("victory").details.map((line) => line.label);
+    expect(labels[0]).toBe("波");
+    expect(labels).toContain("见");
+    expect(labels).toContain("收");
+  });
+
+  it("does not need a slice to project details", () => {
+    const controller = new RunController();
+
+    expect(() => controller.outcomeView("defeat")).not.toThrow();
+    expect(Array.isArray(controller.outcomeView("defeat").details)).toBe(true);
+  });
+});

@@ -65,4 +65,50 @@ describe("battle layout", () => {
       expect(command.y + command.height / 2).toBeLessThanOrEqual(limit);
     }
   });
+
+  it("keeps the portrait grid at two columns", () => {
+    for (const size of [{ width: 390, height: 844 }, { width: 768, height: 1024 }]) {
+      const layout = battleLayout(buildResponsiveFrame(buildViewport(size)));
+      expect(layout.commandColumns).toBe(2);
+    }
+  });
+
+  it("puts the arts on a right-hand vertical column in landscape", () => {
+    for (const size of [{ width: 1334, height: 750 }, { width: 1280, height: 720 }]) {
+      const frame = buildResponsiveFrame(buildViewport(size));
+      const layout = battleLayout(frame);
+      expect(frame.mode).toBe("landscape");
+      expect(layout.commandColumns).toBe(1);
+      const label = `${size.width}x${size.height}`;
+      // 四颗命令从上往下读：同一列、y 递减，术在最上。
+      for (let i = 1; i < layout.commands.length; i += 1) {
+        expect(layout.commands[i]!.x, `${label} col ${i}`).toBe(layout.commands[0]!.x);
+        expect(layout.commands[i]!.y, `${label} row ${i}`).toBeLessThan(layout.commands[i - 1]!.y);
+      }
+      // 命令区在右半屏，立绘和战况在左半屏。
+      expect(layout.commands[0]!.x).toBeGreaterThan(0);
+      for (const art of [layout.foeArt, layout.allyArt]) {
+        expect(art.x).toBeLessThan(0);
+      }
+    }
+  });
+
+  it("puts the battle log beside the field in landscape, not above the command grid", () => {
+    for (const size of [{ width: 1334, height: 750 }, { width: 1280, height: 720 }]) {
+      const frame = buildResponsiveFrame(buildViewport(size));
+      const layout = battleLayout(frame);
+      const label = `${size.width}x${size.height}`;
+      // 战况栏与场地同侧（左列），并在立绘下方，而不是浮在右侧命令网格上方。
+      expect(layout.log.x, `${label} log column`).toBeLessThan(0);
+      expect(layout.log.y, `${label} log under field`).toBeLessThan(layout.allyArt.y - layout.allyArt.height / 2);
+      // 操作行锚在右列顶部：比最上面的命令高，且仍在屏内。
+      expect(layout.actionRow.x, `${label} actions column`).toBeGreaterThan(0);
+      expect(layout.actionRow.y, `${label} actions above commands`).toBeGreaterThan(layout.commands[0]!.y);
+      expect(inside(layout.actionRow, frame.content.width, frame.content.height), `${label} actions inside`).toBe(
+        true,
+      );
+      expect(overlaps(layout.actionRow, layout.commands[0]!), `${label} actions off commands`).toBe(false);
+      expect(overlaps(layout.actionRow, layout.items), `${label} actions off items`).toBe(false);
+    }
+  });
 });

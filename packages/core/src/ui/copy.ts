@@ -406,20 +406,43 @@ export function formatBoonTaken(name: string, hint: string): string {
   return `带走${name}。${hint}`;
 }
 
+export interface RunHarvestLine {
+  readonly label: string;
+  readonly value: string;
+}
+
+/**
+ * 本局收获拆成行：见 / 收 / 灵糖（灵糖 0 时不出这行）/ 新解锁。
+ * 结局页的 details 与战况里那一句都用它拼，不再各写一套数字。
+ */
+export function runHarvestLines(opts: {
+  seen: number;
+  caught: number;
+  candy: number;
+  unlocked?: boolean;
+}): RunHarvestLine[] {
+  const lines: RunHarvestLine[] = [
+    { label: "见", value: String(opts.seen) },
+    { label: "收", value: String(opts.caught) },
+  ];
+  if (opts.candy > 0) {
+    lines.push({ label: "灵糖", value: String(opts.candy) });
+  }
+  if (opts.unlocked) {
+    lines.push({ label: "", value: "新解锁" });
+  }
+  return lines;
+}
+
 export function formatRunHarvest(opts: {
   seen: number;
   caught: number;
   candy: number;
   unlocked?: boolean;
 }): string {
-  const parts = [`见 ${opts.seen}`, `收 ${opts.caught}`];
-  if (opts.candy > 0) {
-    parts.push(`灵糖 ${opts.candy}`);
-  }
-  if (opts.unlocked) {
-    parts.push("新解锁");
-  }
-  return parts.join("  ");
+  return runHarvestLines(opts)
+    .map((line) => (line.label ? `${line.label} ${line.value}` : line.value))
+    .join("  ");
 }
 
 export function formatRunSummary(opts: {

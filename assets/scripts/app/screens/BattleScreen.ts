@@ -17,11 +17,12 @@ import {
 import { attachPortraitSprite } from "../../ui/portrait";
 import { HIT_FX, portraitFacesLeft, type BattleItemView } from "../../vendor/jinglingCore";
 import { makeButton } from "../ui/Button.ts";
-import { lungeFighter, shakeAndSquash, stopFighterFx } from "../ui/HitFx.ts";
+import { collapseFighter, idleBreath, lungeFighter, shakeAndSquash, stopFighterFx, stopIdleBreath } from "../ui/HitFx.ts";
 import { mountItemStrip } from "../ui/ItemStrip.ts";
 import { makeHpBar, type HpBarHandle, type HpBarTone } from "../ui/HpBar.ts";
 import { playInkSplash } from "../ui/InkSplash.ts";
 import { makePanel } from "../ui/Panel.ts";
+import { playSealEcho, stopSealEcho } from "../ui/SealFx.ts";
 import { addLabel } from "../ui/Text.ts";
 
 export interface BattleRenderOptions {
@@ -87,6 +88,10 @@ export class BattleScreen {
   private textScale = 1;
   private allyArt: Node | null = null;
   private foeArt: Node | null = null;
+  /** 呼吸载体：受击 tween 打在 holder 上，呼吸打在里面的 breath 子节点上，两者不抢同一 target。 */
+  private readonly breathNodes: Node[] = [];
+  /** 还在飞的镇物回声；卸载时一并收掉。 */
+  private sealToken: Node | null = null;
   /** 这一帧里谁掉了血：装备时两侧立绘还没都挂上，先记下来，都挂完了再一起播。 */
   private readonly pendingHits: ("ally" | "foe")[] = [];
 
@@ -105,14 +110,15 @@ export class BattleScreen {
     parent.addChild(root);
     this.root = root;
 
-    // 战斗页空地热区：点空处不静默，把“该点哪个控件”写进战况。选择面板的选项占满了
-    // 命令区和战况栏，没有地方显示这句，所以只在命令页放。
-    if (!opts.panel && opts.onAction) {
+    // 战斗页空地热区：点空处不静默，把“该点哪个控件”写进战况。热区挂成第一个子节点，
+    // 面板按钮/命令按钮在它上面，照常先接点击；选择面板里点空处也能落到这里（target.miss）。
+    if (opts.onAction) {
+      const missScreen = opts.panel?.model.screenId ?? "battle";
       const miss = new Node("battle-miss");
       miss.layer = root.layer;
       root.addChild(miss);
       miss.addComponent(UITransform).setContentSize(frame.content.width, frame.content.height);
-      miss.on(Node.EventType.TOUCH_END, () => opts.onAction?.("battle.miss"), miss);
+      miss.on(Node.EventType.TOUCH_END, () => opts.onAction?.(`${missScreen}.miss`), miss);
     }
 
     const top = makePanel(root, {
@@ -238,6 +244,7 @@ export class BattleScreen {
     const rows = model.secondaryActions.filter((action) => !others.includes(action));
     const actions = [...(confirm ? [confirm] : []), ...others];
     const layout = battlePanelLayout(frame, rows.length, actions.length);
+    const battle = battleLayout(frame);
 
     rows.slice(0, layout.skills.length).forEach((action, index) => {
       const slot = layout.skills[index];
@@ -288,6 +295,25 @@ export class BattleScreen {
         },
         action.enabled && onAction
           ? () => {
+              // 收契确认：镇物先飞向对手立绘，落定后才下发命令（时长全取 core 的 CATCH_FX）。
+              // 减少动效时 playSealEcho 返回 null，这里立即下发。
+              if (panel.model.screenId === "catch" && action.id.endsWith(".confirm")) {
+                // 回声还没落定：这次点击不再叠一颗，也不重复下发。
+                if (this.sealToken?.isValid) {
+                  return;
+                }
+                const token = playSealEcho(root, {
+                  from: { x: slot.x, y: slot.y },
+                  to: { x: battle.foeArt.x, y: battle.foeArt.y },
+                  caught: null,
+                  reduceMotion,
+                  onSettle: () => onAction(action.id),
+                });
+                if (token) {
+                  this.sealToken = token;
+                  return;
+                }
+              }
               if (action.id === "arts.pick.confirm" && panel.affinity && !reduceMotion) {
                 const holder = this.allyArt;
                 const holderSize = holder?.getComponent(UITransform)?.contentSize;
@@ -313,6 +339,10 @@ export class BattleScreen {
     }
     this.ratioStates.length = 0;
     stopFighterFx([this.allyArt, this.foeArt]);
+    stopIdleBreath(this.breathNodes);
+    this.breathNodes.length = 0;
+    stopSealEcho([this.sealToken]);
+    this.sealToken = null;
     this.allyArt = null;
     this.foeArt = null;
     this.pendingHits.length = 0;
@@ -347,11 +377,24 @@ export class BattleScreen {
     if (flip) {
       holder.setScale(-1, 1, 1);
     }
-    attachPortraitSprite(holder, plate.spiritId, art.width, art.height);
+    // 立绘挂在一个 breath 子节点上：扮演时只缩放这一层，受击的位移/压扁仍在 holder 上。
+    const breath = new Node("breath");
+    breath.layer = root.layer;
+    holder.addChild(breath);
+    attachPortraitSprite(breath, plate.spiritId, art.width, art.height);
     if (side === "ally") {
       this.allyArt = holder;
     } else {
       this.foeArt = holder;
+    }
+    if (plate.status === "倒下") {
+      // 倒下：下沉收起来，不再呼吸。
+      collapseFighter(holder, reduceMotion, this.battleSpeed);
+    } else {
+      // 待机呼吸：两侧错开相位，同屏不像节拍器。减少动效时不呼吸（idleBreath 自己会跳过）。
+      if (idleBreath(breath, reduceMotion, side === "ally" ? 0 : 1.1)) {
+        this.breathNodes.push(breath);
+      }
     }
 
     const panel = makePanel(root, {

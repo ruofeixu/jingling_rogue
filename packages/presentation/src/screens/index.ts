@@ -9,6 +9,7 @@ export {
   buildGlossaryModel,
   buildSettingsModel,
   buildSlotsModel,
+  settingsTabName,
   buildStatsModel,
   type AchievementsModelInput,
   type CodexEntryModelInput,

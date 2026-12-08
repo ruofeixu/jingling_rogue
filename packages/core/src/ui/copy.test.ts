@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getArt } from "../tables/load-tables.ts";
-import { boonKindLabel, formatAffinityRule, formatAilment, formatArtHint, formatArtPlay, formatBattleNudge, formatBoonHint, formatBoonTaken, formatCodexEntry, formatCodexLog, formatCodexSheet, formatEggTier, formatEncounterHint, formatFooter, formatMatchWord, formatMiss, formatNextHint, formatRunHarvest, formatRunSummary, formatSealResult, formatSpentArt, formatStrike, GLOSSARY, CODEX_PAGE_SIZE, listCodexSpirits } from "./copy.ts";
+import { boonKindLabel, runHarvestLines, formatAffinityRule, formatAilment, formatArtHint, formatArtPlay, formatBattleNudge, formatBoonHint, formatBoonTaken, formatCodexEntry, formatCodexLog, formatCodexSheet, formatEggTier, formatEncounterHint, formatFooter, formatMatchWord, formatMiss, formatNextHint, formatRunHarvest, formatRunSummary, formatSealResult, formatSpentArt, formatStrike, GLOSSARY, CODEX_PAGE_SIZE, listCodexSpirits } from "./copy.ts";
 import { PORTRAIT_IDS } from "../assets/manifest.ts";
 import { loadTables } from "../tables/load-tables.ts";
 
@@ -203,6 +203,24 @@ describe("battle and glossary copy", () => {
     expect(rows.length).toBeGreaterThan(16);
     expect(rows.slice(0, 27).every((row) => PORTRAIT_IDS.has(row.id))).toBe(true);
     expect(rows.slice(27).some((row) => PORTRAIT_IDS.has(row.id))).toBe(false);
+  });
+
+  it("splits the harvest into 见 / 收 / 灵糖 lines the outcome page can show as details", () => {
+    const plain = runHarvestLines({ seen: 3, caught: 1, candy: 0 });
+    expect(plain.map((line) => line.label)).toEqual(["见", "收"]);
+    expect(plain.map((line) => line.value)).toEqual(["3", "1"]);
+
+    const withCandy = runHarvestLines({ seen: 30, caught: 12, candy: 40, unlocked: true });
+    expect(withCandy.map((line) => `${line.label} ${line.value}`.trim())).toEqual([
+      "见 30",
+      "收 12",
+      "灵糖 40",
+      "新解锁",
+    ]);
+    // 字符串仍是同一句：详情行与战况行不会各写一套数字。
+    expect(formatRunHarvest({ seen: 30, caught: 12, candy: 40, unlocked: true })).toBe(
+      "见 30  收 12  灵糖 40  新解锁",
+    );
   });
 
   it("names seen, caught, and candy on the harvest line", () => {

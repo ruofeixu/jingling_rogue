@@ -47,14 +47,17 @@ describe("U16 skin skeleton: graceful fallback contract", () => {
     expect(src).toContain("drawCornerMarks");
   });
 
-  it("list rows stay readable: veiled panel, merged count line, no repeated reasons (B5c)", () => {
+  it("list rows stay readable: veiled panel, split subcopy, no repeated reasons (B5c)", () => {
     const list = readFileSync(resolve(REPO, "assets/scripts/app/ui/ListView.ts"), "utf8");
+    const fitted = readFileSync(resolve(REPO, "packages/presentation/src/text-fit.ts"), "utf8");
     const button = read("Button.ts");
     const panel = read("Panel.ts");
 
     expect(panel).toContain("alpha?: number");
     expect(list).toMatch(/alpha:\s*LIST_PANEL_ALPHA/);
-    expect(list).toContain('.join(" • ")');
+    // 副文案拆两行的规则在 presentation（纯、可测），列表壳只消费。
+    expect(list).toContain("splitSubcopy");
+    expect(fitted).toContain('.join(" • ")');
     expect(button).toContain("showReason");
     expect(list).toContain("showReason");
   });

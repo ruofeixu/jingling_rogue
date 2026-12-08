@@ -12,12 +12,15 @@ import {
 import { portraitFit } from "../../vendor/jinglingCore";
 import { attachPortraitSprite } from "../../ui/portrait";
 import { makeButton } from "../ui/Button.ts";
+import { idleBreath, stopIdleBreath } from "../ui/HitFx.ts";
 import { makePanel } from "../ui/Panel.ts";
 import { addLabel } from "../ui/Text.ts";
 
 export interface StarterRenderOptions {
   readonly viewport: Viewport;
   readonly textScale?: number;
+  /** 减少动效：三只立绘不呼吸。 */
+  readonly reduceMotion?: boolean;
   readonly onAction?: (actionId: string) => void;
   /** 立绘 SpriteFrame 由壳层按 id 提供；缺失时只画卡片不画图，不做烘焙垫底。 */
   readonly frames?: Readonly<Record<string, SpriteFrame>>;
@@ -39,6 +42,7 @@ function color(token: Rgb): Color {
  */
 export class StarterScreen {
   private root: Node | null = null;
+  private readonly breathNodes: Node[] = [];
 
   mount(parent: Node, model: StarterMountModel, opts: StarterRenderOptions): Node {
     this.unmount();
@@ -105,17 +109,26 @@ export class StarterScreen {
       card.addChild(artHolder);
       artHolder.addComponent(UITransform);
       artHolder.setPosition(artSlot.x - slot.x, artSlot.y - slot.y, 0);
+      // 待机呼吸挂在这一层：只缩放立绘自己，不动卡片和选中描边。
+      const breath = new Node("breath");
+      breath.layer = card.layer;
+      artHolder.addChild(breath);
+      breath.addComponent(UITransform);
       if (injected) {
-        const sprite = artHolder.addComponent(Sprite);
+        const sprite = breath.addComponent(Sprite);
         sprite.sizeMode = Sprite.SizeMode.CUSTOM;
         sprite.type = Sprite.Type.SIMPLE;
         sprite.spriteFrame = injected;
         const imgW = injected.rect.width || injected.originalSize.width || boxW;
         const imgH = injected.rect.height || injected.originalSize.height || boxH;
         const fitted = portraitFit(boxW, boxH, imgW, imgH);
-        artHolder.getComponent(UITransform)?.setContentSize(fitted.width, fitted.height);
+        breath.getComponent(UITransform)?.setContentSize(fitted.width, fitted.height);
       } else {
-        attachPortraitSprite(artHolder, spiritId, boxW, boxH, () => opts.onArtFail?.());
+        attachPortraitSprite(breath, spiritId, boxW, boxH, () => opts.onArtFail?.());
+      }
+      // 三只初始逐只错开相位呼吸；减少动效不呼吸。
+      if (idleBreath(breath, opts.reduceMotion === true, index * 0.55)) {
+        this.breathNodes.push(breath);
       }
 
       makeButton(
@@ -205,6 +218,8 @@ export class StarterScreen {
   }
 
   unmount(): void {
+    stopIdleBreath(this.breathNodes);
+    this.breathNodes.length = 0;
     if (!this.root) {
       return;
     }

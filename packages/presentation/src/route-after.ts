@@ -43,6 +43,9 @@ export function routeAfterCommand(input: {
       return "bag";
     case "overlay.cancel":
       return input.phase === "catch" ? "catch" : "battle";
+    case "battle.miss":
+      // 点空处只换一句战况，不把玩家从选术/换位面板上踢回战斗页。
+      return input.current;
     default:
       break;
   }

@@ -153,6 +153,9 @@ export function formatMiss(waitingFor?: string): string {
   if (waitingFor === "arts") {
     return "点空处无事。请点术签。";
   }
+  if (waitingFor === "target") {
+    return "点空处无事。请点要打的那只精怪。";
+  }
   return "点空处无事。请点高亮的指令。";
 }
 

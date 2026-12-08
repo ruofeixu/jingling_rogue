@@ -133,6 +133,14 @@ function resolveLiveRunAction(actionId: string): CommandIntent | null {
     }
   }
 
+  // 点空处：`<screen>.miss` → `battle.miss`(screen)，让 core 把该点哪个控件写进战况，而不是静默吞掉。
+  const missScreens = ["battle", ...OVERLAY_NS];
+  for (const screen of missScreens) {
+    if (actionId === `${screen}.miss`) {
+      return command("battle.miss", { screen });
+    }
+  }
+
   // 带 id 的推进命令
   for (const [prefix, name] of [
     ["shop.buy.", "shop.buy"],

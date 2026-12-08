@@ -7,11 +7,19 @@ describe("hit fx", () => {
     expect(HIT_FX.flashEnd).toBe(0.26);
     expect(HIT_FX.lungeOut).toBe(0.12);
     expect(HIT_FX.lungeBack).toBe(0.16);
+    expect(HIT_FX.shakeStep).toBe(0.05);
+    expect(HIT_FX.squash).toBe(0.12);
     expect(hitFxDuration()).toBe(HIT_FX.flashEnd);
     expect(HIT_FX.flashDim).toBeLessThan(HIT_FX.flashEnd);
     expect(HIT_FX.flashEnd).toBeGreaterThanOrEqual(0.15);
     expect(HIT_FX.flashEnd).toBeLessThanOrEqual(0.45);
     expect(HIT_FX.lungeOut + HIT_FX.lungeBack).toBeGreaterThanOrEqual(0.15);
     expect(HIT_FX.lungeOut + HIT_FX.lungeBack).toBeLessThanOrEqual(0.45);
+  });
+
+  it("keeps the defender wobble inside the lunge it answers", () => {
+    const defender = HIT_FX.shakeStep * 2 + HIT_FX.squash;
+    expect(defender).toBeGreaterThanOrEqual(0.15);
+    expect(defender).toBeLessThanOrEqual(HIT_FX.lungeOut + HIT_FX.lungeBack);
   });
 });

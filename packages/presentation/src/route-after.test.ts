@@ -40,6 +40,11 @@ describe("routeAfterCommand", () => {
     expect(routeAfterCommand({ command: "arts.pick", phase: "battle", current: "arts" })).toBe("arts");
   });
 
+  it("keeps the player where they are on a miss tap", () => {
+    expect(routeAfterCommand({ command: "battle.miss", phase: "battle", current: "battle" })).toBe("battle");
+    expect(routeAfterCommand({ command: "battle.miss", phase: "battle", current: "arts" })).toBe("arts");
+  });
+
   it("follows the phase once the fight leaves battle", () => {
     expect(routeAfterCommand({ command: "arts.confirm", phase: "boon", current: "arts" })).toBe("summary");
     expect(routeAfterCommand({ command: "shop.buy", phase: "boon", current: "shop" })).toBe("shop");

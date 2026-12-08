@@ -141,6 +141,8 @@ describe("battle and glossary copy", () => {
     expect(formatMiss("command")).toMatch(/术/);
     expect(formatMiss("switch")).toMatch(/名字/);
     expect(formatMiss("arts")).toMatch(/术签/);
+    expect(formatMiss("target")).toMatch(/精怪/);
+    expect(formatMiss("target")).not.toMatch(/高亮的指令/);
     expect(formatSpentArt("灶爪")).toMatch(/灵力已尽/);
     expect(formatFooter("eggs", "孵卵处。卵 0")).toBe("点机开卵，或兑孵券。");
     expect(formatFooter("glossary", "精怪：隙中的生灵。")).toMatch(/词条/);

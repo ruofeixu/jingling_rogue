@@ -52,6 +52,21 @@ describe("action dispatch — live run namespaces (U12)", () => {
     });
   });
 
+  it("turns a miss tap on any battle screen into battle.miss carrying that screen", () => {
+    expect(resolveAction("battle.miss")).toEqual({
+      kind: "command",
+      command: "battle.miss",
+      payload: { screen: "battle" },
+    });
+    expect(resolveAction("arts.miss")).toEqual({
+      kind: "command",
+      command: "battle.miss",
+      payload: { screen: "arts" },
+    });
+    const missSwitch = resolveAction("switch.miss");
+    expect(missSwitch.kind === "command" ? missSwitch.payload : null).toEqual({ screen: "switch" });
+  });
+
   it("maps overlay pick + confirm into commands carrying the picked id", () => {
     expect(resolveAction("arts.pick.a1")).toEqual({
       kind: "command",

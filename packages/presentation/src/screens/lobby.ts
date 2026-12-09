@@ -163,7 +163,8 @@ export function buildSettingsModel(input: SettingsModelInput): ScreenModel {
   const tabs: ScreenActionInput[] = input.view.tabs.map((name) => ({
     id: `settings.tab.${name}`,
     label: settingsTabName(String(name)),
-    ...(name === tab ? { enabled: false, disabledReason: "当前项" } : {}),
+    // 当前分组是"选中"而不是"坏了"：照常可点，描一道朱砂细边。
+    ...(name === tab ? { selected: true } : {}),
   }));
   const options = settingsOptionRows(tab, input.view.values);
   return buildStateModel({
@@ -339,7 +340,8 @@ export function buildAchievementsModel(input: AchievementsModelInput): ScreenMod
         id: `${LOBBY_ACTIONS.claimAchievement}.${row.id}`,
         label: row.name,
         ...(row.id === input.selectedId
-          ? { enabled: false, disabledReason: "当前条目" }
+          ? // 正在看的这一行是选中，不是禁用；下面的 reason 已经写着进度。
+            { selected: true }
           : row.earned
             ? {}
             : { enabled: false, disabledReason: row.hidden ? "隐藏成就" : "尚未达成" }),
@@ -449,7 +451,7 @@ export function buildGlossaryModel(input: GlossaryModelInput): ScreenModel {
       ...paged.slice.map((term) => ({
         id: `${LOBBY_ACTIONS.openTerm}.${term.term}`,
         label: term.term,
-        ...(term.term === input.selectedTerm ? { enabled: false, disabledReason: "当前词条" } : {}),
+        ...(term.term === input.selectedTerm ? { selected: true } : {}),
       })),
       ...pagerRows(LOBBY_ACTIONS.pageGlossary, paged.page, paged.pages),
     ],

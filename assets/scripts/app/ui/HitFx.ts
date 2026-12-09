@@ -58,10 +58,18 @@ export function stopFighterFx(nodes: readonly (Node | null)[]): void {
  * 待机呼吸：立绘慢慢一呼一吸。只 tween 缩放，不加新帧、不引骨骼动画，也不改 hit 那套时长。
  * 一条来回要两秒多，故意远长于受击回声，读起来像活着而不是在抖。
  * 「减少动效」直接不呼吸（返回 false），调用方不用自己判断。
+ *
+ * 幅度放在一处：原来几乎看不出，改成约动 3%–5%（常量 BREATH_FX），
+ * 但周期仍 2.4 秒、仍 sineInOut——像呼吸，不像 UI 抖。
  */
-const BREATH_SECONDS = 2.4;
-const BREATH_SQUASH_X = 0.99;
-const BREATH_STRETCH_Y = 1.03;
+export const BREATH_FX = {
+  /** 一次完整呼吸（秒）：吸一半、呼一半。 */
+  seconds: 2.4,
+  /** 吸气时横向收一点。 */
+  squashX: 0.97,
+  /** 吸气时纵向拉一点。 */
+  stretchY: 1.05,
+} as const;
 
 /**
  * 给立绘节点挂呼吸。phase 秒用于错开两只的相位，免得同屏搏动像节拍器。
@@ -73,13 +81,13 @@ export function idleBreath(node: Node, reduceMotion: boolean, phase = 0): boolea
   }
   const sx = node.scale.x;
   const sy = node.scale.y;
-  const half = BREATH_SECONDS / 2;
+  const half = BREATH_FX.seconds / 2;
   const cycle = () => {
     if (!node.isValid) {
       return;
     }
     tween(node)
-      .to(half, { scale: new Vec3(sx * BREATH_SQUASH_X, sy * BREATH_STRETCH_Y, 1) }, { easing: "sineInOut" })
+      .to(half, { scale: new Vec3(sx * BREATH_FX.squashX, sy * BREATH_FX.stretchY, 1) }, { easing: "sineInOut" })
       .to(half, { scale: new Vec3(sx, sy, 1) }, { easing: "sineInOut" })
       .union()
       .repeatForever()
@@ -102,8 +110,8 @@ export function stopIdleBreath(nodes: readonly (Node | null)[]): void {
 }
 
 /**
- * 倒下：立绘向下沉一点并慢慢收起，代替原来“原地不动”。时长读 core 的 `HIT_FX.squash`，
- * 不另写数字；减少动效时只收不沉。
+ * 倒下：立绘向下沉一点并慢慢收起，代替原来“原地不动”。时长读 core 的 `HIT_FX.collapse`，
+ * 受击回弹仍用 squash，两个时长不混用。减少动效时只收不沉。
  */
 const KO_DROP = 28;
 const KO_SHRINK = 0.82;
@@ -112,7 +120,7 @@ export function collapseFighter(node: Node, reduceMotion: boolean, speed = 1): v
   const { x, y, z } = node.position;
   const sx = node.scale.x;
   const sy = node.scale.y;
-  const secondsHere = seconds(HIT_FX.squash, reduceMotion, speed);
+  const secondsHere = seconds(HIT_FX.collapse, reduceMotion, speed);
   tween(node)
     .to(secondsHere, {
       position: new Vec3(x, reduceMotion ? y : y - KO_DROP, z),

@@ -16,6 +16,8 @@ export const HIT_FX = {
   shakeStep: 0.05,
   /** 挨打抖完收回原位、压扁回弹的总时长（秒）。 */
   squash: 0.12,
+  /** 倒下：向下沉并收起来的总时长（秒）。比 squash 长，读起来是倒下而不是眨眼。 */
+  collapse: 0.32,
 } as const;
 
 export function hitFxDuration(): number {

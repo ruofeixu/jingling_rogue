@@ -16589,9 +16589,9 @@ function walkPlayableUi(seed) {
 
 // src/ui/catch-fx.ts
 var CATCH_FX = {
-  throwEnd: 0.32,
-  wobbleEnd: 0.96,
-  settleEnd: 1.28
+  throwEnd: 0.22,
+  wobbleEnd: 0.6,
+  settleEnd: 0.8
 };
 function catchFxPhase(t, caught) {
   if (t < CATCH_FX.throwEnd) {
@@ -16619,7 +16619,9 @@ var HIT_FX = {
   /** 挨打抖动每一步（秒）：左右各一步。 */
   shakeStep: 0.05,
   /** 挨打抖完收回原位、压扁回弹的总时长（秒）。 */
-  squash: 0.12
+  squash: 0.12,
+  /** 倒下：向下沉并收起来的总时长（秒）。比 squash 长，读起来是倒下而不是眨眼。 */
+  collapse: 0.32
 };
 function hitFxDuration() {
   return HIT_FX.flashEnd;

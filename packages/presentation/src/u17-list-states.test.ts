@@ -115,4 +115,34 @@ describe("lobby and settings tap feedback (research §5 item 9)", () => {
     expect(SHELL).toContain("feedbackScreen");
     expect(SHELL).toMatch(/this\.feedback = null/);
   });
+
+  it("auto-clears the feedback after about 1.2s without leaving a timer behind", () => {
+    expect(SHELL).toMatch(/FEEDBACK_SECONDS\s*=\s*1\.2/);
+    expect(SHELL).toContain("scheduleOnce");
+    // 到点自己 unschedule，卸载 / 换页不留悬空回调；不用 setInterval（没有办法跟着节点销毁）。
+    expect(SHELL).toContain("unschedule(");
+    expect(SHELL.includes("setInterval")).toBe(false);
+    expect(SHELL).toMatch(/this\.feedbackTimer = null/);
+  });
+});
+
+/** 项 1：列表里"当前项"是选中，不是坏了。 */
+describe("selected rows (research feedback item 1)", () => {
+  it("draws a selected row with an accent border at full opacity", () => {
+    expect(BUTTON).toContain("opts.action.selected");
+    expect(BUTTON).toContain("COLOR.accent");
+    expect(BUTTON).toMatch(/SELECTED_BORDER/);
+    // 只有真禁用才降不透明度；选中行不能被一起压暗。
+    expect(BUTTON).toMatch(/if \(!opts\.action\.enabled\) {\s*\n\s*node\.addComponent\(UIOpacity\)\.opacity = 140;/);
+    // 选中行照常接点击（列表壳只按 enabled 决定要不要下发）。
+    expect(LIST).toContain("action.enabled && opts.onAction");
+  });
+
+  it("no longer explains the current row with 当前项 / 当前词条 / 当前条目", () => {
+    const lobby = readFileSync(resolve(PRES, "screens/lobby.ts"), "utf8");
+    for (const text of ["当前项", "当前词条", "当前条目"]) {
+      expect(lobby.includes(text), `lobby still disables the current row as ${text}`).toBe(false);
+    }
+    expect(lobby).toContain("selected: true");
+  });
 });

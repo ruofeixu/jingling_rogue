@@ -16804,7 +16804,7 @@ function affinityNames(ids) {
   }
   return ids.filter((id) => id in AFFINITY_CN).map((id) => AFFINITY_CN[id]);
 }
-function nameplate(entity) {
+function nameplate(entity, match = "neutral") {
   const affinities = affinityNames(entity.affinities);
   return {
     id: entity.id,
@@ -16815,8 +16815,23 @@ function nameplate(entity) {
     down: entity.hp <= 0,
     ailment: formatAilment(entity.ailment),
     affinities,
-    rule: affinities.length > 0 ? formatAffinityRule(affinities) : ""
+    rule: affinities.length > 0 ? formatAffinityRule(affinities) : "",
+    match
   };
+}
+function matchupOf(self, other) {
+  const attacker = self?.[0];
+  if (!attacker || !other || other.length === 0) {
+    return "neutral";
+  }
+  const mod = affinityMod(attacker, other, loadTables().typeChart);
+  if (mod >= 2) {
+    return "advantage";
+  }
+  if (mod > 0 && mod < 1) {
+    return "resist";
+  }
+  return "neutral";
 }
 function selectBattle(battle, run, log = "") {
   const aliveParty = battle.party.filter((member) => member.hp > 0).length;
@@ -16842,8 +16857,8 @@ function selectBattle(battle, run, log = "") {
     wave: run.wave,
     gold: run.gold,
     realmId: run.realmId,
-    ally: nameplate(battle.active),
-    foe: nameplate(battle.foe),
+    ally: nameplate(battle.active, matchupOf(battle.active.affinities, battle.foe.affinities)),
+    foe: nameplate(battle.foe, matchupOf(battle.foe.affinities, battle.active.affinities)),
     partySize: aliveParty,
     commands,
     items: [
@@ -16853,20 +16868,71 @@ function selectBattle(battle, run, log = "") {
     log
   });
 }
+function selectArtDetail(artId, focusLeft) {
+  const row = artRow(artId);
+  if (!row) {
+    return null;
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    affinity: AFFINITY_CN[row.affinity],
+    affinityId: row.affinity,
+    power: row.power,
+    focus: row.focus,
+    focusLeft: typeof focusLeft === "number" ? focusLeft : null,
+    effects: formatArtHint(row.effects, row.power)
+  };
+}
+var TYPE_CHART_ORDER = [
+  "flame",
+  "tide",
+  "stone",
+  "wood",
+  "bolt",
+  "frost",
+  "shade",
+  "light"
+];
+function selectTypeChart() {
+  const chart = loadTables().typeChart;
+  return freeze({
+    affinityIds: TYPE_CHART_ORDER,
+    labels: TYPE_CHART_ORDER.map((id) => AFFINITY_CN[id]),
+    cells: TYPE_CHART_ORDER.map(
+      (attacker) => TYPE_CHART_ORDER.map((defender) => chart[attacker][defender])
+    )
+  });
+}
 var SEAL_NAMES = ["\u51E1\u5370", "\u4E0A\u5370", "\u7279\u5370", "\u91D1\u5370", "\u7384\u5370"];
 function artRow(artId) {
   return loadTables().arts.find((row) => row.id === artId);
 }
-function livingFoeMatch(affinity, foes) {
+function livingFoeMods(affinity, foes) {
   const living = foes.filter((foe) => foe.hp > 0 && (foe.affinities?.length ?? 0) > 0);
   if (living.length === 0) {
-    return null;
+    return [];
   }
   const chart = loadTables().typeChart;
-  const words = living.map(
-    (foe) => formatMatchWord(affinityMod(affinity, foe.affinities, chart))
-  );
-  return new Set(words).size === 1 ? words[0] : "\u770B\u76EE\u6807";
+  return living.map((foe) => affinityMod(affinity, foe.affinities, chart));
+}
+function livingFoeMatch(affinity, foes) {
+  const words = livingFoeMods(affinity, foes).map(formatMatchWord);
+  if (words.length === 0) {
+    return null;
+  }
+  const same = words.every((word) => word === words[0]);
+  return same ? words[0] : "\u770B\u76EE\u6807";
+}
+function livingFoeMatchup(affinity, foes) {
+  const words = livingFoeMods(affinity, foes).map(formatMatchWord);
+  if (words.length === 0 || !words.every((word) => word === words[0])) {
+    return "neutral";
+  }
+  if (words[0] === "\u514B\u5236") {
+    return "advantage";
+  }
+  return words[0] === "\u53D7\u5236" ? "resist" : "neutral";
 }
 function unitDetail(entity) {
   const aff = affinityNames(entity.affinities).join("\xB7");
@@ -16879,22 +16945,28 @@ function selectBattleOverlays(source) {
     const left = source.active.focusLeft?.[artId];
     const exhausted = typeof left === "number" && left <= 0;
     const tags = [];
+    let match = "neutral";
     if (row?.affinity) {
       tags.push(AFFINITY_CN[row.affinity]);
-      const match = livingFoeMatch(row.affinity, source.foes);
-      if (match) {
-        tags.push(match);
+      const word = livingFoeMatch(row.affinity, source.foes);
+      if (word) {
+        tags.push(word);
       }
+      match = livingFoeMatchup(row.affinity, source.foes);
     }
     if (typeof left === "number") {
       tags.push(`\u4F59 ${left}`);
     }
+    const art = row ? selectArtDetail(artId, left ?? null) : null;
     return {
       id: artId,
       label: row?.name ?? artId,
       detail: tags.join(" "),
       lockedReason: exhausted ? "\u8FD9\u4E00\u5F0F\u5DF2\u7ECF\u7528\u5C3D" : null,
-      ...row?.affinity ? { affinity: row.affinity } : {}
+      ...row?.affinity ? { affinity: row.affinity } : {},
+      ...match === "neutral" ? {} : { match },
+      ...typeof left === "number" ? { focusLeft: left } : {},
+      ...art ? { art } : {}
     };
   });
   const switchTargets = source.party.map((member, index) => ({ member, index })).filter(({ index }) => index !== source.activeIndex).map(({ member, index }) => ({
@@ -17020,6 +17092,10 @@ var THEME = {
   muted: [88, 82, 74],
   /** 赭金：钱与金类图标 */
   gold: [150, 112, 40],
+  /** 克制：松烟绿。对宣纸、面板、签条底都 ≥4.5:1，可以直接画箭头和字。 */
+  advantage: [40, 96, 60],
+  /** 受制：赭朱，比一级行动的朱砂更暗更褐，不会和主按钮抢眼。 */
+  resist: [150, 60, 36],
   hpBack: [222, 214, 196],
   hpHigh: [86, 124, 92],
   hpMid: [150, 106, 36],
@@ -18034,6 +18110,7 @@ export {
   START_PATH,
   THEME,
   THIRD_PORTRAITS,
+  TYPE_CHART_ORDER,
   VIEW,
   addCandy,
   affinityInk,
@@ -18126,6 +18203,7 @@ export {
   screenLayout,
   sealIcon,
   selectAchievements,
+  selectArtDetail,
   selectBattle,
   selectBattleOverlays,
   selectCodexEntry,
@@ -18138,6 +18216,7 @@ export {
   selectSlots,
   selectStarter,
   selectStats,
+  selectTypeChart,
   skipEggSteps,
   speciesCatchRate,
   spendCandy,

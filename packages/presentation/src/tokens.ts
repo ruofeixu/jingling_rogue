@@ -28,6 +28,10 @@ export const COLOR = Object.freeze({
   field: rgb(THEME.field),
   /** 次要按钮底 */
   slip: rgb(THEME.slip),
+  /** 克制：松烟绿。对宣纸/面板/签条都 ≥4.5:1，箭头和字可以直接画。 */
+  advantage: rgb(THEME.advantage),
+  /** 受制：赭朱，比一级行动的朱砂更暗更褐，不和主按钮抢眼。 */
+  resist: rgb(THEME.resist),
 });
 
 export type ColorToken = keyof typeof COLOR;
@@ -64,6 +68,34 @@ export const MOTION = Object.freeze({
   normal: 240,
   /** 减少动效下的硬上限，规格第 6 节。 */
   reducedMaxMs: 150,
+});
+
+/**
+ * 画卷转场（2026-12-09 负责人反馈：整页 1.4 秒洗墨太硬）。
+ * 旧页向左滑出、新页从右侧跟进，像横向展开同一幅长卷；换页只走这一条，
+ * 不再每页盖一层洗墨。时长放这里，壳层与测试都读它，不各自写一份数字。
+ */
+export const SCROLL_FX = Object.freeze({
+  /** 横移全长（秒）。负责人给的带是 0.45–0.6。 */
+  seconds: 0.52,
+  /** 接缝那道墨边的浓度（0-255）。 */
+  seamAlpha: 120,
+  /** 墨边宽度（设计像素），只是一条窄带，不是全屏 shader。 */
+  seamWidth: 28,
+});
+
+/**
+ * 出术的起手拍子（2026-12-09 负责人反馈：出术像点菜单）。
+ * 一道灵性色的墨线从己方飞向对手，落点溅一小团墨，再下发命令。
+ * 全长落在手感规格的 0.15–0.45 秒带里。
+ */
+export const ART_FX = Object.freeze({
+  /** 墨线飞行全长（秒）。 */
+  castSeconds: 0.3,
+  /** 墨线粗细（设计像素）。 */
+  dashWidth: 26,
+  /** 落点溅墨直径（设计像素）。 */
+  landSize: 96,
 });
 
 /** 水墨动效。shader 由 assets/ui-art/effects/ink-wash.effect 给出，这里只管时长和浓度。 */

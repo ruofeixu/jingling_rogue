@@ -94,7 +94,7 @@ describe("ink dot on button tap (B5d)", () => {
   it("still fires onTap if the touch event has no UI location", () => {
     const button = read("assets/scripts/app/ui/Button.ts");
     expect(button).toMatch(/getUILocation\?\.|typeof[\s\S]{0,60}getUILocation/);
-    expect(button).toMatch(/playInkSplash[\s\S]{0,400}onTap\(\)/);
+    expect(button).toMatch(/playInkSplash[\s\S]{0,400}onTap\?\.\(\)/);
   });
 });
 
@@ -109,14 +109,19 @@ describe("live splash cap (B5d)", () => {
 });
 
 describe("skill-start ink (B5d)", () => {
-  it("splashes the ally art in palette ink when confirming an art", () => {
+  it("casts affinity-coloured ink from the ally when confirming an art", () => {
+    // 2026-12-09：起手不再只是原地一团墨，改成一道灵性色墨线飞向对手（ArtFx）。
     const battle = read("assets/scripts/app/screens/BattleScreen.ts");
+    const fx = read("assets/scripts/app/ui/ArtFx.ts");
     const shell = read("assets/scripts/app/AppShell.ts");
 
     expect(battle).toContain("inkToneForAffinity");
     expect(battle).toContain("panel.affinity");
-    expect(battle).toMatch(/arts\.pick\.confirm[\s\S]{0,800}playInkSplash|playInkSplash[\s\S]{0,800}arts\.pick\.confirm/);
-    expect(battle).toMatch(/!reduceMotion[\s\S]{0,800}inkToneForAffinity|inkToneForAffinity[\s\S]{0,800}reduceMotion/);
+    expect(battle).toMatch(/arts\.pick\.confirm[\s\S]{0,800}playArtCast/);
+    expect(battle).toMatch(/inkToneForAffinity[\s\S]{0,400}reduceMotion|reduceMotion[\s\S]{0,400}inkToneForAffinity/);
+    // 墨线自身仍用现有的溅墨组件，不引新 shader、不加新帧。
+    expect(fx).toContain("playInkSplash");
+    expect(fx).toContain("tone");
     expect(shell).toMatch(/affinity:\s*[\s\S]{0,200}overlaySelectedId|panelView\.arts/);
   });
 });

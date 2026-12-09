@@ -21,6 +21,8 @@ export interface LabelOptions {
   readonly width: number;
   readonly fontSize: number;
   readonly tone?: Tone;
+  /** 覆盖 tone 的令牌色（相性记号这类需要专用色的标签）。仍是 token，不传字面量。 */
+  readonly color?: Rgb;
   readonly wrap?: boolean;
   /** 页面大标题。B5c 起全界面同一种书法字，这个标记只留给调用方表达语义。 */
   readonly heading?: boolean;
@@ -39,7 +41,7 @@ export function addLabel(parent: Node, opts: LabelOptions): Node {
   label.string = opts.text;
   label.fontSize = opts.fontSize;
   label.lineHeight = opts.fontSize * TYPE.lineHeightRatio;
-  label.color = color(TONES[opts.tone ?? "ink"]);
+  label.color = color(opts.color ?? TONES[opts.tone ?? "ink"]);
   label.horizontalAlign = Label.HorizontalAlign.CENTER;
   label.verticalAlign = Label.VerticalAlign.CENTER;
   label.overflow = opts.wrap ? Label.Overflow.RESIZE_HEIGHT : Label.Overflow.NONE;

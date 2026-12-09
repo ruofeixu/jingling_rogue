@@ -135,11 +135,14 @@ export { CATCH_FX, catchFxDuration, catchFxPhase } from "./ui/catch-fx.ts";
 export { HIT_FX, hitFxDuration } from "./ui/hit-fx.ts";
 export { portraitFit } from "./ui/portrait-fit.ts";
 export { THEME } from "./ui/theme.ts";
+export { TYPE_CHART_ORDER } from "./ui/selectors.ts";
 export {
   SLOT_COUNT,
   selectAchievements,
   selectBattle,
   selectBattleOverlays,
+  selectArtDetail,
+  selectTypeChart,
   selectRunProgress,
   selectOutcome,
   selectCodexEntry,
@@ -154,6 +157,9 @@ export {
   type BattleCommandView,
   type BattleOverlaysView,
   type OverlayItemView,
+  type ArtDetailView,
+  type TypeChartView,
+  type MatchupView,
   type ProgressRowView,
   type RewardDeltaView,
   type RunProgressView,

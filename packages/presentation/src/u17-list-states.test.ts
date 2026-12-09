@@ -63,7 +63,7 @@ describe("product list states (research §5 item 3)", () => {
     ]) {
       expect(SHELL.includes(page), `shell route ${page}`).toBe(true);
     }
-    expect(SHELL).toContain("this.lobbyScreen.mount");
+    expect(SHELL).toContain("this.page().lobby.mount");
   });
 });
 

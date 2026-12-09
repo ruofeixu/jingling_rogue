@@ -7,8 +7,10 @@ import { COLOR, SPACE, type Rgb } from "../../vendor/jinglingPresentation";
  * 镇物从按下处飞出 → 落在对手身上晃两下 → 落定。时长只读 core 的 `CATCH_FX`，
  * 渲染层不写死数字。减少动效不投：直接返回 null，由调用方立刻下发命令。
  */
-const DEFAULT_SIZE = SPACE.xl + SPACE.md;
-const WOBBLE_DEGREES = 14;
+const DEFAULT_SIZE = SPACE.xl * 2;
+const WOBBLE_DEGREES = 18;
+/** 摇完先停一拍再落定：负责人试玩说镇物飞过去一闪就没，看不清在晃。 */
+const WOBBLE_HOLD = 0.04;
 
 export interface SealEchoPoint {
   readonly x: number;
@@ -84,6 +86,8 @@ export function playSealEcho(parent: Node, opts: SealEchoOptions): Node | null {
     // 摇晃：左右各偏一点点，像镇物在对手身上滚。
     .to(wobbleStep, { angle: WOBBLE_DEGREES })
     .to(wobbleStep, { angle: -WOBBLE_DEGREES })
+    // 摇完停一拍再落定，让「晃了两下」真的看得见。
+    .delay(WOBBLE_HOLD)
     // 落定：命中一侧鼓一下再收，挣脱或结果未知则缩掉；正好用 core 给的 settle 段时长。
     .call(() => {
       tween(token)

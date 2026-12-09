@@ -158,7 +158,7 @@ describe("AppShell contract", () => {
     const src = shellSource();
     const items = src.slice(src.indexOf("const PROGRESS_ITEMS"), src.indexOf("const EMPTY_OVERLAYS"));
     expect(items).toMatch(/summary:\s*\(v\)\s*=>[\s\S]*v\.shop/);
-    const mount = src.slice(src.indexOf("const rows = PROGRESS_ITEMS"), src.indexOf("this.progressScreen.mount"));
+    const mount = src.slice(src.indexOf("const rows = PROGRESS_ITEMS"), src.indexOf("this.page().progress.mount"));
     expect(mount).not.toContain("view.deltas.length === 0");
     expect(mount).toContain("rows.length === 0");
   });

@@ -3,6 +3,7 @@
  * 名牌与战况来自 selector 投影。presentation 不算伤害、不改状态。
  */
 import type { BattleItemView, BattleView, NameplateView } from "@jingling/core";
+import type { Matchup } from "../matchup.ts";
 import { buildStateModel, type StateId } from "../states.ts";
 import type { ScreenActionInput, ScreenModel } from "../screen-model.ts";
 
@@ -15,8 +16,8 @@ export interface PlateModel {
   readonly status: string;
   /** 中文灵性，多种用间隔号连起来。没有则空串。 */
   readonly affinity: string;
-  /** 克谁、怕谁。没有则空串。 */
-  readonly rule: string;
+  /** 相性：这只精怪自己的第一灵性打对手。名牌只画颜色 + 箭头，不写「克制/受制」。 */
+  readonly match: Matchup;
 }
 
 export interface BattleScreenModel extends ScreenModel {
@@ -58,14 +59,14 @@ function plateModel(plate: NameplateView): PlateModel {
     maxHp: plate.maxHp,
     status: plateStatus(plate),
     affinity: plate.affinities.join("·"),
-    rule: plate.rule,
+    match: plate.match,
   });
 }
 
+/** 战况行只留名字、灵性、等级、血量、异常；相性走颜色记号，不在这行里写克制/受制。 */
 function plateLine(prefix: string, plate: NameplateView): string {
   const aff = plate.affinities.length > 0 ? ` ${plate.affinities.join("·")}` : "";
-  const rule = plate.rule ? ` ${plate.rule}` : "";
-  return `${prefix} ${plate.name}${aff}${rule} Lv ${plate.level} ${plate.hp}/${plate.maxHp} ${plateStatus(plate)}`;
+  return `${prefix} ${plate.name}${aff} Lv ${plate.level} ${plate.hp}/${plate.maxHp} ${plateStatus(plate)}`;
 }
 
 export function buildBattleModel(input: BattleModelInput): BattleScreenModel {

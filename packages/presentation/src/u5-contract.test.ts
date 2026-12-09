@@ -58,7 +58,8 @@ describe("U5 starter renderer contract", () => {
   });
 
   it("is wired into the shell", () => {
-    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8");
+    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8") +
+      readFileSync(resolve(REPO, "assets/scripts/app/PageRenderers.ts"), "utf8");
 
     expect(shell).toContain("StarterScreen");
     expect(shell).toContain("buildStarterModel");

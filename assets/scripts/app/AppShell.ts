@@ -21,6 +21,7 @@ import {
   settingsTabName,
   buildBattleModel,
   buildOverlayModel,
+  buildTypeChartModel,
   preferOverlayId,
   buildOutcomeModel,
   buildProgressModel,
@@ -39,20 +40,11 @@ import {
   type ScreenModel,
   type Viewport,
 } from "../vendor/jinglingPresentation";
-import { DiagnosticsView } from "./DiagnosticsView";
-import { GalleryView } from "./GalleryView";
-import { TitleScreen } from "./screens/TitleScreen";
-import { ModeScreen } from "./screens/ModeScreen";
-import { LobbyScreen } from "./screens/LobbyScreen";
-import { StarterScreen } from "./screens/StarterScreen";
+import { PageRenderers } from "./PageRenderers";
 import { resetPortraitBundle } from "../ui/portrait";
-import { BattleScreen } from "./screens/BattleScreen";
-import { OverlayScreen } from "./screens/OverlayScreen";
-import { ProgressScreen } from "./screens/ProgressScreen";
-import { OutcomeScreen } from "./screens/OutcomeScreen";
 import { makeBackdrop } from "./ui/Backdrop";
 import { UI_SKIN_READY_EVENT } from "./ui/skin-event.ts";
-import { playInkWash } from "./ui/InkWash";
+import { playHandscroll, stopHandscroll } from "./ui/InkScroll";
 import { setInkFxReduceMotion } from "./ui/InkSplash";
 import { makeButton } from "./ui/Button";
 import {
@@ -70,6 +62,7 @@ import {
   selectSlots,
   selectStarter,
   selectStats,
+  selectTypeChart,
   utcDateStamp,
   type AccountProgress,
   type BattleView,
@@ -122,7 +115,7 @@ export interface RunControllerLike {
 }
 
 /** 没有战斗时的占位投影，只用于 battle 页 empty 态。 */
-const EMPTY_PLATE = { id: "", name: "—", level: 0, hp: 0, maxHp: 0, down: false, ailment: null, affinities: [] as const, rule: "" };
+const EMPTY_PLATE = { id: "", name: "—", level: 0, hp: 0, maxHp: 0, down: false, ailment: null, affinities: [] as const, rule: "", match: "neutral" as const };
 const OVERLAY_KINDS: ReadonlySet<string> = new Set(["arts", "switch", "party", "bag", "target", "catch"]);
 /** 战斗中就地显示在战斗画面上的选择面板，不切整页。 */
 const BATTLE_PANELS: ReadonlySet<string> = new Set(["arts", "switch", "party", "bag", "target", "catch"]);
@@ -201,7 +194,6 @@ export class AppShell extends Component {
 
   /** 当前挂载的 renderer 与其宿主节点；同一时刻只允许一个。 */
   private mountedRenderer: RendererKind | null = null;
-  private inkWash: Node | null = null;
   /** 这次挂载前已经在战斗系页面（战斗/术/换位/队伍/囊…）里；用来跳过整页淡入。 */
   private cameFromBattle = false;
   /** 上一次挂载的页 id；换页判断的唯一依据。 */
@@ -209,16 +201,17 @@ export class AppShell extends Component {
   private host: Node | null = null;
   private routeId: string = DIAGNOSTICS_SCREEN_ID;
   private model: ScreenModel | null = null;
-  private readonly view = new DiagnosticsView();
-  private readonly gallery = new GalleryView();
-  private readonly titleScreen = new TitleScreen();
-  private readonly modeScreen = new ModeScreen();
-  private readonly lobbyScreen = new LobbyScreen();
-  private readonly starterScreen = new StarterScreen();
-  private readonly battleScreen = new BattleScreen();
-  private readonly overlayScreen = new OverlayScreen();
-  private readonly progressScreen = new ProgressScreen();
-  private readonly outcomeScreen = new OutcomeScreen();
+  /**
+   * 两套页面渲染器（A/B）。画卷换页时旧页留在旧池里继续画，新页用另一套池挂上去，
+   * 滑完才卸载旧池；同页重挂仍用同一套，战斗的血条缓降记忆不会丢。
+   */
+  private readonly pages: readonly [PageRenderers, PageRenderers] = [
+    new PageRenderers(),
+    new PageRenderers(),
+  ];
+  private activePage = 0;
+  /** 正在播的画卷换页：旧页节点 + 它属于哪套池 + 接缝墨边。 */
+  private handscroll: { host: Node; page: number; seam: Node | null } | null = null;
   private outcomeView: OutcomeView | null = null;
   private outcomeSkipped = false;
 
@@ -792,10 +785,23 @@ export class AppShell extends Component {
     );
   }
 
-  /** 切路由：先卸载旧 renderer，再挂载新 renderer，禁止同时存在两个。 */
+  /** 当前活跃的那套页面渲染器。 */
+  private page(): PageRenderers {
+    return this.pages[this.activePage]!;
+  }
+
+  /** 八灵性相克表：只读 core 的 type-chart 投影，渲染层只排版。 */
+  private typeChart() {
+    return buildTypeChartModel(selectTypeChart());
+  }
+
+  /**
+   * 切路由：换页走画卷横移（旧页左滑、新页跟进），同页刷新只重挂当前页。
+   * 不能拿 this.routeId 对比：afterCommand 会先把 routeId 改成目标页再调 route。
+   */
   route(screenId: string): void {
-    // 只在换页时洗墨：同一页的刷新、改窗口重排不播；「减少动效」下不播。
-    // 不能拿 this.routeId 对比：afterCommand 会先把 routeId 改成目标页再调 route。
+    // 上一段横移还没滑完就又换页：先把它收干净，别留一个没人管的旧页。
+    this.settleHandscroll();
     const prev = this.lastMountedRoute;
     if (screenId === "starter" && prev !== "starter") {
       this.starterArt = "ready";
@@ -808,28 +814,64 @@ export class AppShell extends Component {
     this.cameFromBattle = prev !== null && BATTLE_BG.has(prev);
     const changed = prev !== null && screenId !== prev && !(BATTLE_BG.has(prev) && BATTLE_BG.has(screenId));
     this.lastMountedRoute = screenId;
-    // 正在播的洗墨挂在旧宿主下，重挂会把宿主连同它一起销毁（点完按钮后壳层常常同页再重挂一次），
-    // 所以先摘下来，重挂完再挂到新宿主上继续播。
-    let running: Node | null = null;
-    if (this.inkWash?.isValid) {
-      this.inkWash.removeFromParent();
-      running = this.inkWash;
-    }
-    this.inkWash = null;
     this.refreshLobbyData(screenId);
-    this.mountRoute(screenId);
-    if (running && !changed && this.host) {
-      this.host.addChild(running);
-      this.inkWash = running;
-    } else if (running) {
-      running.destroy();
+    if (changed && this.host) {
+      this.beginHandscroll(screenId);
+      return;
     }
-    if (changed && !this.reduceMotion && this.host) {
-      // 挂在页面宿主下：宿主在 UI_2D 层且 z=0；挂在 Boot 节点下会继承 DEFAULT 层，UI 相机不画。
-      this.inkWash = playInkWash(this.host, {
-        width: this.viewport.design.width,
-        height: this.viewport.design.height,
-      });
+    this.mountRoute(screenId);
+  }
+
+  /**
+   * 画卷换页：旧页整页留在原地，新页用另一套渲染器池挂到右侧，两页一起横向平移。
+   * 同一套池里的页面实例不能同时挂两页（会先把旧页卸载），所以才需要 A/B 两套。
+   */
+  private beginHandscroll(screenId: string): void {
+    const outgoingHost = this.host;
+    if (!outgoingHost) {
+      this.mountRoute(screenId);
+      return;
+    }
+    const outgoingPage = this.activePage;
+    // 先摘下来：mountRoute 会卸载当前页，不能把旧页一起销毁。
+    this.host = null;
+    this.activePage = 1 - outgoingPage;
+    this.mountRoute(screenId);
+    const incoming = this.host;
+    if (!incoming) {
+      this.pages[outgoingPage].unmountAll();
+      outgoingHost.removeFromParent();
+      outgoingHost.destroy();
+      return;
+    }
+    const running = { host: outgoingHost, page: outgoingPage, seam: null as Node | null };
+    this.handscroll = running;
+    running.seam = playHandscroll(this.node, outgoingHost, incoming, {
+      width: this.viewport.design.width,
+      height: this.viewport.design.height,
+      reduceMotion: this.reduceMotion,
+      onDone: () => {
+        // 这中间又换了一页的话，这段收尾已经由 settleHandscroll 做过了。
+        if (this.handscroll !== running) {
+          return;
+        }
+        this.settleHandscroll();
+      },
+    });
+  }
+
+  /** 收掉正在播的画卷：停 tween、卸载旧页那套渲染器、销毁旧页节点。 */
+  private settleHandscroll(): void {
+    const running = this.handscroll;
+    this.handscroll = null;
+    if (!running) {
+      return;
+    }
+    stopHandscroll([running.seam]);
+    this.pages[running.page].unmountAll();
+    if (running.host.isValid) {
+      running.host.removeFromParent();
+      running.host.destroy();
     }
   }
 
@@ -842,7 +884,7 @@ export class AppShell extends Component {
             globalLegacyFallback: this.globalLegacyFallback,
           });
 
-    this.unmount();
+    this.unmountCurrent();
     this.routeId = screenId;
     this.mount(renderer);
   }
@@ -914,7 +956,7 @@ export class AppShell extends Component {
         renderer,
         globalLegacyFallback: this.globalLegacyFallback,
       });
-      this.view.mount(host, this.model);
+      this.page().diagnostics.mount(host, this.model);
       for (const line of this.model.lines) {
         console.log("[AppShell]", line);
       }
@@ -923,7 +965,7 @@ export class AppShell extends Component {
 
     if (this.routeId === GALLERY_ROUTE_ID) {
       this.model = null;
-      this.gallery.mount(host, {
+      this.page().gallery.mount(host, {
         width: this.viewport.device.width,
         height: this.viewport.device.height,
         textScale: this.textScale,
@@ -942,7 +984,7 @@ export class AppShell extends Component {
         reason: this.resolveReason(),
         emptyHint: this.resolveEmptyHint("现在没有可开始的旅途，稍后再来"),
       });
-      this.titleScreen.mount(host, this.model, {
+      this.page().title.mount(host, this.model, {
         viewport: this.viewport,
         textScale: this.textScale,
         reduceMotion: this.reduceMotion,
@@ -959,7 +1001,7 @@ export class AppShell extends Component {
         modes: this.copy.modes,
         hint: this.copy.modeHint,
       });
-      this.modeScreen.mount(host, this.model, {
+      this.page().mode.mount(host, this.model, {
         viewport: this.viewport,
         textScale: this.textScale,
         onAction: (id) => this.dispatch(id),
@@ -978,7 +1020,7 @@ export class AppShell extends Component {
         view,
         skipped: this.outcomeSkipped,
       });
-      this.outcomeScreen.mount(host, this.model, {
+      this.page().outcome.mount(host, this.model, {
         viewport: this.viewport,
         textScale: this.textScale,
         onAction: (id) => this.dispatch(id),
@@ -996,7 +1038,7 @@ export class AppShell extends Component {
         reason: this.resolveReason(),
         view,
       });
-      this.progressScreen.mount(host, this.model, {
+      this.page().progress.mount(host, this.model, {
         viewport: this.viewport,
         textScale: this.textScale,
         onAction: (id) => this.dispatch(id),
@@ -1032,7 +1074,7 @@ export class AppShell extends Component {
         this.routeId === "arts" && this.overlaySelectedId
           ? panelView.arts.find((row) => row.id === this.overlaySelectedId)
           : undefined;
-      this.battleScreen.mount(host, battleModel, {
+      this.page().battle.mount(host, battleModel, {
         viewport: this.viewport,
         textScale: this.textScale,
         reduceMotion: this.reduceMotion,
@@ -1040,7 +1082,14 @@ export class AppShell extends Component {
         battleSpeed: this.account.settings.play.battleSpeed,
         // 已经在战斗里，不再整页淡入
         fadeIn: false,
-        panel: { model: panelModel, selectedId: this.overlaySelectedId, affinity: selectedArt?.affinity },
+        chart: this.typeChart(),
+        panel: {
+          model: panelModel,
+          selectedId: this.overlaySelectedId,
+          affinity: selectedArt?.affinity,
+          // 术页长按看详情：行上带着 arts.json 的威力/灵力/效果，不另建一张表。
+          arts: panelView.arts,
+        },
         onAction: (id) => this.dispatch(id),
       });
       return;
@@ -1058,7 +1107,7 @@ export class AppShell extends Component {
         view,
         selectedId: this.overlaySelectedId,
       });
-      this.overlayScreen.mount(host, this.model, {
+      this.page().overlay.mount(host, this.model, {
         viewport: this.viewport,
         textScale: this.textScale,
         reduceMotion: this.reduceMotion,
@@ -1082,7 +1131,7 @@ export class AppShell extends Component {
             showGold: this.account.settings.display.showGold,
           });
       this.model = battleModel;
-      this.battleScreen.mount(host, battleModel, {
+      this.page().battle.mount(host, battleModel, {
         viewport: this.viewport,
         textScale: this.textScale,
         reduceMotion: this.reduceMotion,
@@ -1090,6 +1139,7 @@ export class AppShell extends Component {
         battleSpeed: this.account.settings.play.battleSpeed,
         // 从选术面板、弹层回来，或同页重挂，都已经在战斗里，不再整页淡入
         fadeIn: this.cameFromBattle ? false : true,
+        chart: this.typeChart(),
         onAction: (id) => this.dispatch(id),
       });
       return;
@@ -1110,7 +1160,7 @@ export class AppShell extends Component {
           (this.starterArt === "error" ? "立绘载入失败" : undefined),
       });
       this.model = starterModel;
-      this.starterScreen.mount(host, starterModel, {
+      this.page().starter.mount(host, starterModel, {
         viewport: this.viewport,
         textScale: this.textScale,
         reduceMotion: this.reduceMotion,
@@ -1124,7 +1174,7 @@ export class AppShell extends Component {
       const model = this.buildLobbyModel(this.routeId);
       if (model) {
         this.model = model;
-        this.lobbyScreen.mount(host, model, {
+        this.page().lobby.mount(host, model, {
           viewport: this.viewport,
           textScale: this.textScale,
           // 存档页的主行动就是槽1，要和其余槽排在同一个列表里。
@@ -1142,18 +1192,9 @@ export class AppShell extends Component {
     console.log("[AppShell] legacy renderer owns", this.routeId);
   }
 
-  /** 卸载必须真正销毁并解除监听；隐藏不等于销毁，会造成双监听。 */
-  private unmount(): void {
-    this.view.unmount();
-    this.gallery.unmount();
-    this.titleScreen.unmount();
-    this.modeScreen.unmount();
-    this.lobbyScreen.unmount();
-    this.starterScreen.unmount();
-    this.battleScreen.unmount();
-    this.overlayScreen.unmount();
-    this.progressScreen.unmount();
-    this.outcomeScreen.unmount();
+  /** 卸载当前页：只动活跃那套渲染器与它的宿主节点。 */
+  private unmountCurrent(): void {
+    this.page().unmountAll();
     if (this.host) {
       this.host.removeFromParent();
       this.host.destroy();
@@ -1161,6 +1202,13 @@ export class AppShell extends Component {
     }
     this.mountedRenderer = null;
     this.model = null;
+  }
+
+  /** 壳层销毁：两套渲染器、正在播的画卷、两个宿主全部收干净。 */
+  private unmount(): void {
+    this.settleHandscroll();
+    this.unmountCurrent();
+    this.pages[1 - this.activePage].unmountAll();
   }
 
   private onResize(): void {

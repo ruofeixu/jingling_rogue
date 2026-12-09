@@ -2,6 +2,7 @@
  * 产品面模型。纯 TypeScript，不创建节点、不读设备 API、不做玩法判断。
  * 契约来自 docs/adr/0001-ui-presentation-shell.md 与 docs/ui/screen-matrix.json。
  */
+import type { Matchup } from "./matchup.ts";
 
 /** 25 个产品面，顺序与 docs/ui/screen-matrix.json 一致。 */
 export const SCREEN_IDS = [
@@ -50,6 +51,11 @@ export interface ScreenAction {
    * 真正的不可用（空槽、没见过的精怪、没有凡券）走 enabled: false + disabledReason。
    */
   readonly selected: boolean;
+  /**
+   * 相性记号：克制（绿↑）/ 受制（红↓）。只有术签会带，平常不写。
+   * 按钮上仍然只画名字，记号是颜色不是字。
+   */
+  readonly mark?: Matchup;
 }
 
 export interface ScreenModel {
@@ -71,6 +77,8 @@ export interface ScreenActionInput {
   readonly disabledReason?: string;
   /** 当前项，缺省 false。选中项由渲染层画高亮，不改成禁用。 */
   readonly selected?: boolean;
+  /** 相性记号，缺省不带（平常）。 */
+  readonly mark?: Matchup;
 }
 
 export interface ScreenModelInput {
@@ -116,6 +124,7 @@ function buildAction(input: ScreenActionInput): ScreenAction {
     enabled,
     disabledReason: enabled ? null : (input.disabledReason ?? null),
     selected: input.selected === true,
+    ...(input.mark && input.mark !== "neutral" ? { mark: input.mark } : {}),
   });
 }
 

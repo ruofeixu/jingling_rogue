@@ -47,7 +47,8 @@ describe("DiagnosticsView contract", () => {
   });
 
   it("is mounted by AppShell for the diagnostics route only", () => {
-    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8");
+    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8") +
+      readFileSync(resolve(REPO, "assets/scripts/app/PageRenderers.ts"), "utf8");
 
     expect(shell).toContain("DiagnosticsView");
     expect(shell).toContain("DIAGNOSTICS_SCREEN_ID");

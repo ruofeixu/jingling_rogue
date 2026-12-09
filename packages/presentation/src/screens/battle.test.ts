@@ -56,13 +56,13 @@ describe("battle screen model", () => {
       maxHp: 32,
       status: "常态",
       affinity: "",
-      rule: "",
+      match: "neutral",
     });
     expect(model.plates.ally.spiritId).toBe("zao_li");
     expect(Object.isFrozen(model)).toBe(true);
   });
 
-  it("puts the foe affinity on the nameplate when the battle knows it", () => {
+  it("puts the foe affinity on the nameplate and a color mark for the matchup", () => {
     const typed = selectBattle(
       { ...battle, foe: { ...battle.foe, affinities: ["wood"] }, active: { ...battle.active, affinities: ["flame"] } },
       run,
@@ -70,10 +70,13 @@ describe("battle screen model", () => {
     const model = buildBattleModel({ state: "normal", view: typed });
 
     expect(model.plates.foe.affinity).toBe("木");
-    expect(model.plates.foe.rule).toContain("怕炎");
     expect(model.plates.ally.affinity).toBe("炎");
-    expect(model.plates.ally.rule).toContain("克木");
+    // 克制/受制不再是名牌上的一句话，而是各自的颜色记号：炎打木=克制，木打炎=受制。
+    expect(model.plates.ally.match).toBe("advantage");
+    expect(model.plates.foe.match).toBe("resist");
+    // 战况行仍然写名字与灵性，但不把相性规则挤进去。
     expect(model.lines.join(" ")).toContain("灯蛾 木");
+    expect(model.lines.join(" ")).not.toMatch(/克木|怕炎|无明显克制/);
   });
 
   it("shows both nameplates with hp and level", () => {

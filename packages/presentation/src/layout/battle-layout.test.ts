@@ -15,7 +15,7 @@ const SIZES = [
 ];
 
 function boxes(l: ReturnType<typeof battleLayout>): LayoutBox[] {
-  return [l.topBar, l.foePlate, l.foeArt, l.allyArt, l.allyPlate, l.log, ...l.commands];
+  return [l.topBar, l.help, l.foePlate, l.foeArt, l.allyArt, l.allyPlate, l.log, ...l.commands];
 }
 
 describe("battle layout", () => {
@@ -46,6 +46,9 @@ describe("battle layout", () => {
         expect(c.width).toBeGreaterThanOrEqual(MIN_HIT_SIZE);
         expect(c.height).toBeGreaterThanOrEqual(MIN_HIT_SIZE);
       }
+      // 相克表的「？」也要能点。
+      expect(l.help.width).toBeGreaterThanOrEqual(MIN_HIT_SIZE);
+      expect(l.help.height).toBeGreaterThanOrEqual(MIN_HIT_SIZE);
     });
   }
 

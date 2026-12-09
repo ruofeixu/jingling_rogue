@@ -61,7 +61,8 @@ describe("U6 battle renderer contract", () => {
   });
 
   it("is wired into the shell", () => {
-    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8");
+    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8") +
+      readFileSync(resolve(REPO, "assets/scripts/app/PageRenderers.ts"), "utf8");
 
     expect(shell).toContain("BattleScreen");
     expect(shell).toContain("buildBattleModel");

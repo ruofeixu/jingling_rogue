@@ -55,8 +55,10 @@ describe("U2 Cocos component contract", () => {
     expect(src).toContain("0.94");
     expect(src).toMatch(/0\.06/);
     expect(src).toMatch(/0\.09/);
-    const enabledBranch = src.slice(src.indexOf("if (onTap && opts.action.enabled)"));
+    // 可点、或能长按看详情时才挂手势；禁用且没有详情按钮不响应。
+    const enabledBranch = src.slice(src.indexOf("const tappable"));
     expect(enabledBranch).toContain("TOUCH_START");
+    expect(enabledBranch).toContain("opts.action.enabled");
   });
 
   it("enforces the minimum hit area in the button", () => {

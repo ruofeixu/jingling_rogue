@@ -31,6 +31,7 @@
 | `2026-11-22-P5a-local-duel-server.md` | 已完成（本机 SQLite 房间、超时代打、60 秒重连；未部署） |
 | `2026-11-22-P6-net.md` | 已完成客户端传输层 `connectSocket` / `requestJson`；界面与真机对战未做 |
 | `2026-11-22-P7-ladder.md` | 已完成复算拒绝篡改指令；Elo 与上传未做 |
+| `2026-12-09-hud-scroll-transition.md` | 代码+测试完成；预览观感等负责人在 3.8.8 重编译后看 |
 
 ## archive/（已完成，留作记录）
 

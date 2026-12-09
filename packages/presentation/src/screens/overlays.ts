@@ -2,7 +2,7 @@
  * 战斗子界面（弹层）模型。六个页面共用同一构造路径：
  * 列表 + 单一主行动 + 永远可用的取消。合法性由 selector 给出，presentation 不判断。
  */
-import type { BattleOverlaysView, OverlayItemView } from "@jingling/core";
+import type { ArtDetailView, BattleOverlaysView, OverlayItemView } from "@jingling/core";
 import { buildStateModel, type StateId } from "../states.ts";
 import type { ScreenActionInput, ScreenModel } from "../screen-model.ts";
 
@@ -88,6 +88,46 @@ export interface OverlayModelInput {
   readonly reason?: string;
 }
 
+/**
+ * 长按术签弹出的详情页。字段全部来自 core 的 `selectArtDetail`（同一份 `arts.json`），
+ * presentation 只排版，不另建一张术法表。
+ */
+export interface ArtDetailSheet {
+  readonly id: string;
+  readonly title: string;
+  readonly affinity: string;
+  readonly power: string;
+  readonly focus: string;
+  readonly effects: string;
+  /** 渲染层直接逐行画，顺序就是阅读顺序。 */
+  readonly lines: readonly string[];
+}
+
+/** 灵力一行：知道剩余时写「剩余/上限」，否则只写上限。 */
+function focusText(art: ArtDetailView): string {
+  return art.focusLeft === null ? `${art.focus}` : `${art.focusLeft}/${art.focus}`;
+}
+
+/** 术签的长按详情。没有详情数据（非术法行或表里没有）时返回 null。 */
+export function buildArtDetailSheet(item: OverlayItemView): ArtDetailSheet | null {
+  const art = item.art;
+  if (!art) {
+    return null;
+  }
+  const power = `威力 ${art.power}`;
+  const focus = `灵力 ${focusText(art)}`;
+  const affinity = `灵性 ${art.affinity}`;
+  return Object.freeze({
+    id: art.id,
+    title: art.name,
+    affinity,
+    power,
+    focus,
+    effects: art.effects,
+    lines: Object.freeze([affinity, power, focus, art.effects]),
+  });
+}
+
 function confirmVerb(kind: OverlayKind, name: string): string {
   if (kind === "arts") {
     return `使出${name}`;
@@ -129,7 +169,11 @@ export function buildOverlayModel(input: OverlayModelInput): ScreenModel {
 
   const rows: ScreenActionInput[] = items.map((item) => ({
     id: `${spec.pickAction}.${item.id}`,
-    label: item.detail ? `${item.label} ${item.detail}` : item.label,
+    // 术签只写术名：名字 + 克制/受制 + 伤N + 灵力挤在一格，负责人试玩时读不出来。
+    // 相性改成颜色记号（action.mark），细节留给长按详情页。
+    label:
+      spec.screenId === "arts" || !item.detail ? item.label : `${item.label} ${item.detail}`,
+    ...(item.match ? { mark: item.match } : {}),
     ...(item.lockedReason ? { enabled: false, disabledReason: item.lockedReason } : {}),
   }));
 

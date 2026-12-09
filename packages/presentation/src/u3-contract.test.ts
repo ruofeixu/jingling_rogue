@@ -52,7 +52,8 @@ describe("U3 screen renderer contract", () => {
   });
 
   it("is wired into the shell with per-page manifest selection", () => {
-    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8");
+    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8") +
+      readFileSync(resolve(REPO, "assets/scripts/app/PageRenderers.ts"), "utf8");
 
     expect(shell).toContain("TitleScreen");
     expect(shell).toContain("ModeScreen");

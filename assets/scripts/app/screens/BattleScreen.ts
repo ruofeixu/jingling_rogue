@@ -1,21 +1,34 @@
-import { Graphics, Node, Tween, UIOpacity, UITransform, tween, Color } from "cc";
+import { Graphics, Label, Node, Tween, UIOpacity, UITransform, tween, Color } from "cc";
 import {
   COLOR,
+  MATCH_MARK,
   MOTION,
   SPACE,
   TYPE,
   battleLayout,
   battlePanelLayout,
+  buildArtDetailSheet,
   buildResponsiveFrame,
+  hasMark,
   hpRatio,
   hpTone,
   inkToneForAffinity,
+  matchColor,
   motionDurationMs,
+  type ArtDetailSheet,
+  type Matchup,
   type ScreenModel,
+  type TypeChartModel,
   type Viewport,
 } from "../../vendor/jinglingPresentation";
 import { attachPortraitSprite } from "../../ui/portrait";
-import { HIT_FX, portraitFacesLeft, type BattleItemView } from "../../vendor/jinglingCore";
+import {
+  HIT_FX,
+  portraitFacesLeft,
+  type BattleItemView,
+  type OverlayItemView,
+} from "../../vendor/jinglingCore";
+import { playArtCast, stopArtCast } from "../ui/ArtFx.ts";
 import { makeButton } from "../ui/Button.ts";
 import { collapseFighter, idleBreath, lungeFighter, shakeAndSquash, stopFighterFx, stopIdleBreath } from "../ui/HitFx.ts";
 import { mountItemStrip } from "../ui/ItemStrip.ts";
@@ -39,9 +52,13 @@ export interface BattleRenderOptions {
   readonly panel?: {
     readonly model: ScreenModel;
     readonly selectedId: string | null;
-    /** 当前选中术的灵性 id，出术起手溅墨用。 */
+    /** 当前选中术的灵性 id，出术起手墨色用。 */
     readonly affinity?: string;
+    /** 当前弹层的原始行：术页长按看详情要用到行上的 `art` 数据（同一份 arts.json）。 */
+    readonly arts?: readonly OverlayItemView[];
   };
+  /** 八灵性相克表，右上角「？」打开。数据来自 core 的 `selectTypeChart()`。 */
+  readonly chart?: TypeChartModel;
   /** 设置「伤害数字」关掉时不飘字。缺省显示。 */
   readonly showDamage?: boolean;
   /** 设置倍速，缩短血条缓降。缺省 1。 */
@@ -56,7 +73,8 @@ interface Plate {
   readonly maxHp: number;
   readonly status: string;
   readonly affinity: string;
-  readonly rule: string;
+  /** 相性：克制 / 受制 / 平常。名牌只画颜色 + 箭头，不写一句话。 */
+  readonly match: Matchup;
 }
 
 /** ScreenModel 加上战斗名牌。渲染层只读这些字段，不从文案里拆血量。 */
@@ -92,6 +110,8 @@ export class BattleScreen {
   private readonly breathNodes: Node[] = [];
   /** 还在飞的镇物回声；卸载时一并收掉。 */
   private sealToken: Node | null = null;
+  /** 还在飞的出术墨线；卸载时先停 tween 再销毁，避免换页后又下发一次命令。 */
+  private castToken: Node | null = null;
   /** 这一帧里谁掉了血：装备时两侧立绘还没都挂上，先记下来，都挂完了再一起播。 */
   private readonly pendingHits: ("ally" | "foe")[] = [];
 
@@ -137,6 +157,8 @@ export class BattleScreen {
       fontSize: TYPE.body * scale,
       tone: "ink",
     });
+    // 右上角「？」：翻开八灵性相克表。只是战斗页上的一层纸，不换路由。
+    this.mountChartButton(root, layout.help, frame, scale, opts);
 
     // 敌方在右上要朝左看我方，我方在左下要朝右看敌方；立绘本身朝向不一，按清单决定翻不翻。
     const flipFoe = !portraitFacesLeft(model.plates.foe.spiritId);
@@ -252,6 +274,8 @@ export class BattleScreen {
         return;
       }
       const selected = panel.selectedId !== null && action.id.endsWith(`.${panel.selectedId}`);
+      // 术签只写名字：长按才翻开详情（名字 / 灵性 / 威力 / 灵力 / 效果），不再挤在按钮上。
+      const artRow = panel.model.screenId === "arts" ? this.artRowOf(panel, action.id) : null;
       const button = makeButton(
         root,
         {
@@ -262,6 +286,16 @@ export class BattleScreen {
           height: slot.height,
           primary: selected,
           textScale: scale,
+          ...(artRow
+            ? {
+                onHold: () => {
+                  const sheet = buildArtDetailSheet(artRow);
+                  if (sheet) {
+                    this.mountArtSheet(root, sheet, frame, scale);
+                  }
+                },
+              }
+            : {}),
         },
         action.enabled && onAction ? () => onAction(action.id) : undefined,
       );
@@ -314,16 +348,26 @@ export class BattleScreen {
                   return;
                 }
               }
-              if (action.id === "arts.pick.confirm" && panel.affinity && !reduceMotion) {
+              if (action.id === "arts.pick.confirm") {
+                // 出术起手：一道灵性色墨线从己方飞向对手，落定才下发命令。
+                // 减少动效时 playArtCast 返回 null，这里立即下发；正在飞时吞掉连点。
+                if (this.castToken?.isValid) {
+                  return;
+                }
                 const holder = this.allyArt;
-                const holderSize = holder?.getComponent(UITransform)?.contentSize;
-                if (holder?.parent && holderSize) {
-                  playInkSplash(holder.parent, {
-                    x: holder.position.x,
-                    y: holder.position.y,
-                    size: Math.max(holderSize.width, holderSize.height) * 0.8,
-                    tone: inkToneForAffinity(panel.affinity),
+                const foe = this.foeArt;
+                if (holder && foe) {
+                  const token = playArtCast(root, {
+                    from: { x: holder.position.x, y: holder.position.y },
+                    to: { x: foe.position.x, y: foe.position.y },
+                    tone: inkToneForAffinity(panel.affinity ?? ""),
+                    reduceMotion,
+                    onSettle: () => onAction(action.id),
                   });
+                  if (token) {
+                    this.castToken = token;
+                    return;
+                  }
                 }
               }
               onAction(action.id);
@@ -331,6 +375,198 @@ export class BattleScreen {
           : undefined,
       );
     });
+  }
+
+  /** 术页里某个 action 对应的原始行（长按详情要用行上的 art 数据，仍是同一份 arts.json）。 */
+  private artRowOf(
+    panel: NonNullable<BattleRenderOptions["panel"]>,
+    actionId: string,
+  ): OverlayItemView | null {
+    const id = actionId.split(".").pop() ?? "";
+    return panel.arts?.find((row) => row.id === id) ?? null;
+  }
+
+  /** 右上角「？」：点开八灵性相克表。只是战斗页上的一层纸，不换路由。 */
+  private mountChartButton(
+    root: Node,
+    slot: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+    frame: ReturnType<typeof buildResponsiveFrame>,
+    scale: number,
+    opts: BattleRenderOptions,
+  ): void {
+    const action = { id: "battle.chart", label: "？", enabled: true, disabledReason: null, selected: false };
+    makeButton(
+      root,
+      { action, x: slot.x, y: slot.y, width: slot.width, height: slot.height, textScale: scale },
+      () => {
+        if (opts.chart) {
+          this.mountChartSheet(root, opts.chart, frame, scale);
+        }
+      },
+    );
+  }
+
+  /** 弹层底板：压暗一层墨，点空白处收起，点击不透给底下战场。 */
+  private mountSheetRoot(
+    root: Node,
+    name: string,
+    frame: ReturnType<typeof buildResponsiveFrame>,
+  ): Node {
+    const layer = new Node(name);
+    layer.layer = root.layer;
+    root.addChild(layer);
+    layer.addComponent(UITransform).setContentSize(frame.content.width, frame.content.height);
+    layer.on(
+      Node.EventType.TOUCH_END,
+      () => {
+        if (layer.isValid) {
+          layer.destroy();
+        }
+      },
+      layer,
+    );
+    const dim = new Node("dim");
+    dim.layer = root.layer;
+    layer.addChild(dim);
+    const w = frame.content.width * 2;
+    const h = frame.content.height * 2;
+    dim.addComponent(UITransform).setContentSize(w, h);
+    const ink = dim.addComponent(Graphics);
+    ink.rect(-w / 2, -h / 2, w, h);
+    ink.fillColor = new Color(COLOR.ink[0], COLOR.ink[1], COLOR.ink[2], 150);
+    ink.fill();
+    return layer;
+  }
+
+  /** 长按术签弹出的详情：名字、灵性、威力、灵力（剩余/上限）、效果。 */
+  private mountArtSheet(
+    root: Node,
+    sheet: ArtDetailSheet,
+    frame: ReturnType<typeof buildResponsiveFrame>,
+    scale: number,
+  ): Node {
+    const layer = this.mountSheetRoot(root, "art-sheet", frame);
+    const width = Math.min(frame.content.width - SPACE.lg * 2, SPACE.xl * 12);
+    const titleH = TYPE.title * scale * TYPE.lineHeightRatio;
+    const lineH = TYPE.caption * scale * TYPE.lineHeightRatio;
+    const height = titleH + SPACE.lg * 2 + sheet.lines.length * (lineH + SPACE.xs) + SPACE.xl;
+    // 详情页要能读：面板几乎不透明，别让底下的术签/立绘透出来干扰。
+    const panel = makePanel(layer, { name: "art-detail", x: 0, y: 0, width, height, alpha: 250 });
+    let y = height / 2 - SPACE.lg - titleH / 2;
+    addLabel(panel, {
+      text: sheet.title,
+      x: 0,
+      y,
+      width: width - SPACE.lg,
+      fontSize: TYPE.title * scale,
+      heading: true,
+    });
+    y -= titleH / 2 + SPACE.md;
+    for (const line of sheet.lines) {
+      addLabel(panel, {
+        text: line,
+        x: 0,
+        y,
+        width: width - SPACE.lg,
+        fontSize: TYPE.caption * scale,
+        tone: "ink",
+      });
+      y -= lineH + SPACE.xs;
+    }
+    addLabel(panel, {
+      text: "点空白处收起",
+      x: 0,
+      y: -height / 2 + SPACE.md,
+      width: width - SPACE.lg,
+      fontSize: TYPE.caption * scale,
+      tone: "muted",
+    });
+    return layer;
+  }
+
+  /** 八灵性相克表：9×9 网格（行列头 + 8×8 倍率），倍率按三档上色。 */
+  private mountChartSheet(
+    root: Node,
+    chart: TypeChartModel,
+    frame: ReturnType<typeof buildResponsiveFrame>,
+    scale: number,
+  ): Node {
+    const layer = this.mountSheetRoot(root, "chart-sheet", frame);
+    const cols = chart.labels.length;
+    const titleH = TYPE.title * scale * TYPE.lineHeightRatio;
+    const lineH = TYPE.caption * scale * TYPE.lineHeightRatio;
+    // 格子同时受宽高限制：横屏时高度不够，宁可格子小一圈也不能把图撑出屏幕。
+    const cellByWidth = (frame.content.width - SPACE.xl * 2) / (cols + 1);
+    const cellByHeight =
+      (frame.content.height - titleH - lineH * 2 - SPACE.lg * 2 - SPACE.md) / (cols + 1);
+    const cell = Math.max(SPACE.md, Math.min(cellByWidth, cellByHeight, SPACE.xl * 1.6));
+    const width = cell * (cols + 1) + SPACE.lg;
+    const height = titleH + lineH * 2 + cell * (cols + 1) + SPACE.lg * 2 + SPACE.md;
+    const panel = makePanel(layer, { name: "chart", x: 0, y: 0, width, height, alpha: 250 });
+    let y = height / 2 - SPACE.lg - titleH / 2;
+    addLabel(panel, {
+      text: chart.title,
+      x: 0,
+      y,
+      width: width - SPACE.lg,
+      fontSize: TYPE.title * scale,
+      heading: true,
+    });
+    y -= titleH / 2 + SPACE.sm;
+    addLabel(panel, {
+      text: chart.hint,
+      x: 0,
+      y: y - lineH / 2,
+      width: width - SPACE.lg,
+      fontSize: TYPE.caption * scale,
+      tone: "muted",
+      wrap: true,
+    });
+    const gridTop = y - lineH * 2 - cell / 2;
+    const left = -width / 2 + SPACE.md + cell / 2;
+    chart.labels.forEach((label, column) => {
+      addLabel(panel, {
+        text: label,
+        x: left + cell * (column + 1),
+        y: gridTop,
+        width: cell,
+        fontSize: TYPE.caption * scale,
+        tone: "muted",
+      });
+    });
+    chart.rows.forEach((row, index) => {
+      const rowY = gridTop - cell * (index + 1);
+      addLabel(panel, {
+        text: row.label,
+        x: left,
+        y: rowY,
+        width: cell,
+        fontSize: TYPE.caption * scale,
+        tone: "muted",
+      });
+      row.cells.forEach((entry, column) => {
+        addLabel(panel, {
+          text: entry.text,
+          x: left + cell * (column + 1),
+          y: rowY,
+          width: cell,
+          fontSize: TYPE.caption * scale,
+          ...(hasMark(entry.match) ? { color: matchColor(entry.match) } : { tone: "muted" as const }),
+        });
+      });
+    });
+    const legendY = gridTop - cell * (cols + 1) + cell / 2 - SPACE.sm;
+    chart.legend.forEach((entry, index) => {
+      addLabel(panel, {
+        text: entry.text,
+        x: (index - (chart.legend.length - 1) / 2) * (width / chart.legend.length),
+        y: legendY,
+        width: width / chart.legend.length,
+        fontSize: TYPE.caption * scale,
+        ...(hasMark(entry.match) ? { color: matchColor(entry.match) } : { tone: "muted" as const }),
+      });
+    });
+    return layer;
   }
 
   unmount(): void {
@@ -343,6 +579,8 @@ export class BattleScreen {
     this.breathNodes.length = 0;
     stopSealEcho([this.sealToken]);
     this.sealToken = null;
+    stopArtCast([this.castToken]);
+    this.castToken = null;
     this.allyArt = null;
     this.foeArt = null;
     this.pendingHits.length = 0;
@@ -408,32 +646,33 @@ export class BattleScreen {
     const title = [plate.name, plate.affinity, `Lv ${plate.level}`, plate.status === "常态" ? "" : plate.status]
       .filter((part) => part.length > 0)
       .join("  ");
-    const rule = plate.rule;
-    const titleY = rule ? nameplate.height / 2 - SPACE.lg - SPACE.xs : nameplate.height / 2 - SPACE.lg;
+    // 名牌只留名字 + 灵性 + 等级 + 血条。相性不再写一句「克木、怕潮」，
+    // 改成右上角一个颜色箭头：绿 ↑ 克制、红 ↓ 受制，平常不画。
+    const titleY = nameplate.height / 2 - SPACE.lg;
     addLabel(panel, {
       text: title,
-      x: 0,
+      x: -SPACE.sm,
       y: titleY,
-      width: nameplate.width - SPACE.md,
+      width: nameplate.width - SPACE.md - SPACE.lg,
       fontSize: TYPE.body * scale,
       tone: "ink",
     });
-    if (rule) {
+    if (hasMark(plate.match)) {
       addLabel(panel, {
-        text: rule,
-        x: 0,
-        y: titleY - SPACE.xl,
-        width: nameplate.width - SPACE.md,
-        fontSize: TYPE.caption * scale,
-        tone: "muted",
+        text: MATCH_MARK[plate.match],
+        x: nameplate.width / 2 - SPACE.md,
+        y: titleY,
+        width: SPACE.lg,
+        fontSize: TYPE.title * scale,
+        color: matchColor(plate.match),
       });
     }
 
     const numberWidth = SPACE.xl * 2;
     const barWidth = nameplate.width - SPACE.lg * 2 - numberWidth;
     const ratio = hpRatio(plate.hp, plate.maxHp);
-    const barY = rule ? -SPACE.xl - SPACE.xs : -SPACE.sm;
-    const barH = rule ? SPACE.md : SPACE.lg;
+    const barY = -SPACE.sm;
+    const barH = SPACE.lg;
     const bar = makeHpBar(panel, {
       x: -numberWidth / 2,
       y: barY,

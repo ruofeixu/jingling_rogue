@@ -33,11 +33,13 @@ export {
 export { NAV_BACK_PREFIX, backActionFor, backButtonLayout } from "./nav-back.ts";
 export { DIAGNOSTICS_SCREEN_ID, buildDiagnosticsModel, type DiagnosticsInput } from "./diagnostics.ts";
 export {
+  ART_FX,
   COLOR,
   HP_COLOR,
   INK_FX,
   MOTION,
   RADIUS,
+  SCROLL_FX,
   SPACE,
   TYPE,
   inkToneForAffinity,
@@ -46,6 +48,14 @@ export {
   type ColorToken,
   type Rgb,
 } from "./tokens.ts";
+export {
+  MATCH_MARK,
+  hasMark,
+  matchColor,
+  matchupOfMod,
+  type Matchup,
+} from "./matchup.ts";
+export { LONG_PRESS_MS, pressKind, type PressKind } from "./gesture.ts";
 export {
   CONTRAST_BODY,
   CONTRAST_LARGE,
@@ -87,8 +97,12 @@ export {
   buildSlotsModel,
   buildStatsModel,
   settingsTabName,
+  buildArtDetailSheet,
   buildBattleModel,
   buildOverlayModel,
+  buildTypeChartModel,
+  chartMod,
+  modText,
   preferOverlayId,
   buildOutcomeModel,
   buildProgressModel,
@@ -105,7 +119,12 @@ export {
   type TitleActionId,
   type BattleModelInput,
   type BattleScreenModel,
+  type ArtDetailSheet,
   type PlateModel,
+  type TypeChartCell,
+  type TypeChartLegend,
+  type TypeChartModel,
+  type TypeChartRow,
   type OverlayKind,
   type OverlayModelInput,
   type OutcomeKind,

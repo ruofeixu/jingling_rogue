@@ -2,11 +2,16 @@ import { Color, EventTouch, Graphics, Label, Node, Sprite, Tween, UIOpacity, UIT
 import {
   COLOR,
   INK_FX,
+  LONG_PRESS_MS,
+  MATCH_MARK,
   MIN_HIT_SIZE,
   RADIUS,
   SPACE,
   TYPE,
   assertHitArea,
+  hasMark,
+  matchColor,
+  pressKind,
   type Rgb,
   type ScreenAction,
 } from "../../vendor/jinglingPresentation";
@@ -50,6 +55,11 @@ export interface ButtonOptions {
   readonly textScale?: number;
   /** 可选图标名（图集内），缺省或素材缺失时不画图标。 */
   readonly icon?: string;
+  /**
+   * 长按（≥ LONG_PRESS_MS）时打开详情，不再当成点按。术签只写名字，细节在这里看。
+   * 不传时长按仍算点按。
+   */
+  readonly onHold?: () => void;
 }
 
 /**
@@ -155,7 +165,10 @@ export function makeButton(parent: Node, opts: ButtonOptions, onTap?: () => void
   labelNode.layer = parent.layer;
   node.addChild(labelNode);
   labelNode.addComponent(UITransform);
-  labelNode.setPosition(labelX, 0, 0);
+  // 相性记号占右边一小块，名字往左让出位置，不和箭头叠在一起。
+  const markText = opts.action.enabled && hasMark(opts.action.mark) ? MATCH_MARK[opts.action.mark] : "";
+  const markWidth = markText ? TYPE.body * (opts.textScale ?? 1) : 0;
+  labelNode.setPosition(labelX - markWidth / 2, 0, 0);
   const label = labelNode.addComponent(Label);
   // 禁用原因：换行 + 自适应高度，不再把一整句缩成一行看不清的小字。
   // 一行放不下时按行高往下长（宁可压出按钮框也不缩字）；
@@ -193,13 +206,80 @@ export function makeButton(parent: Node, opts: ButtonOptions, onTap?: () => void
   label.verticalAlign = Label.VerticalAlign.CENTER;
   applyUiFont(label);
 
-  if (onTap && opts.action.enabled) {
-    node.on(Node.EventType.TOUCH_START, () => scaleTo(node, PRESS_SCALE, PRESS_IN_SEC), node);
-    node.on(Node.EventType.TOUCH_CANCEL, () => scaleTo(node, 1, PRESS_OUT_SEC), node);
+  // 相性记号：克制绿 ↑、受制红 ↓。只有颜色和箭头，不往按钮上再塞四个字。
+  if (markText && opts.action.mark) {
+    const markNode = new Node("match-mark");
+    markNode.layer = parent.layer;
+    node.addChild(markNode);
+    markNode.addComponent(UITransform);
+    markNode.setPosition(opts.width / 2 - SPACE.md - markWidth / 2, 0, 0);
+    const mark = markNode.addComponent(Label);
+    mark.string = markText;
+    mark.fontSize = TYPE.body * (opts.textScale ?? 1);
+    mark.lineHeight = mark.fontSize * TYPE.lineHeightRatio;
+    // 朱砂底上再用赭朱记号就看不见了：主行动（选中术）的记号改用宣纸色，靠箭头形状读。
+    const token = vermilion ? COLOR.paper : matchColor(opts.action.mark);
+    mark.color = color(token);
+    mark.horizontalAlign = Label.HorizontalAlign.CENTER;
+    mark.verticalAlign = Label.VerticalAlign.CENTER;
+    applyUiFont(mark);
+  }
+
+  // 能点，或者能长按看详情（用尽的术也能长按看数值）。
+  const tappable = onTap !== undefined && opts.action.enabled;
+  if (tappable || opts.onHold) {
+    // 按住 ≥ LONG_PRESS_MS 开详情，松开不再当成点按（否则长按查看会顺手把术放出去）。
+    let pressStart = 0;
+    let holdTimer: ReturnType<typeof setTimeout> | null = null;
+    let holdOpened = false;
+    const clearHold = (): void => {
+      if (holdTimer !== null) {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+      }
+    };
+    const openHold = (): void => {
+      holdTimer = null;
+      holdOpened = true;
+      opts.onHold?.();
+    };
+    node.on(
+      Node.EventType.TOUCH_START,
+      () => {
+        scaleTo(node, PRESS_SCALE, PRESS_IN_SEC);
+        pressStart = Date.now();
+        holdOpened = false;
+        clearHold();
+        if (opts.onHold) {
+          holdTimer = setTimeout(openHold, LONG_PRESS_MS);
+        }
+      },
+      node,
+    );
+    node.on(
+      Node.EventType.TOUCH_CANCEL,
+      () => {
+        clearHold();
+        scaleTo(node, 1, PRESS_OUT_SEC);
+      },
+      node,
+    );
     node.on(
       Node.EventType.TOUCH_END,
       (event?: EventTouch) => {
+        clearHold();
         scaleTo(node, 1, PRESS_OUT_SEC);
+        if (pressKind(Date.now() - pressStart) === "hold") {
+          // 计时器被系统节流没开成详情时，在这里补上；总之这一下不是点按。
+          if (!holdOpened) {
+            opts.onHold?.();
+          }
+          holdOpened = false;
+          return;
+        }
+        if (!tappable) {
+          return;
+        }
         if (!inkFxReduceMotion()) {
           const ui = event?.getUILocation?.();
           const local = ui
@@ -213,10 +293,12 @@ export function makeButton(parent: Node, opts: ButtonOptions, onTap?: () => void
             alpha: INK_FX.dotAlpha,
           });
         }
-        onTap();
+        onTap?.();
       },
       node,
     );
+    // 卸载时不能把计时器留到节点销毁之后。
+    node.on(Node.EventType.NODE_DESTROYED, clearHold, node);
   }
   return node;
 }

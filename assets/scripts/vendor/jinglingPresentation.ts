@@ -55,7 +55,8 @@ function buildAction(input) {
     label: input.label,
     enabled,
     disabledReason: enabled ? null : input.disabledReason ?? null,
-    selected: input.selected === true
+    selected: input.selected === true,
+    ...input.mark && input.mark !== "neutral" ? { mark: input.mark } : {}
   });
 }
 function buildScreenModel(input) {
@@ -10271,6 +10272,10 @@ var THEME = {
   muted: [88, 82, 74],
   /** 赭金：钱与金类图标 */
   gold: [150, 112, 40],
+  /** 克制：松烟绿。对宣纸、面板、签条底都 ≥4.5:1，可以直接画箭头和字。 */
+  advantage: [40, 96, 60],
+  /** 受制：赭朱，比一级行动的朱砂更暗更褐，不会和主按钮抢眼。 */
+  resist: [150, 60, 36],
   hpBack: [222, 214, 196],
   hpHigh: [86, 124, 92],
   hpMid: [150, 106, 36],
@@ -10319,7 +10324,11 @@ var COLOR = Object.freeze({
   /** 战场绿 */
   field: rgb(THEME.field),
   /** 次要按钮底 */
-  slip: rgb(THEME.slip)
+  slip: rgb(THEME.slip),
+  /** 克制：松烟绿。对宣纸/面板/签条都 ≥4.5:1，箭头和字可以直接画。 */
+  advantage: rgb(THEME.advantage),
+  /** 受制：赭朱，比一级行动的朱砂更暗更褐，不和主按钮抢眼。 */
+  resist: rgb(THEME.resist)
 });
 var TYPE = Object.freeze({
   caption: 28,
@@ -10344,6 +10353,22 @@ var MOTION = Object.freeze({
   normal: 240,
   /** 减少动效下的硬上限，规格第 6 节。 */
   reducedMaxMs: 150
+});
+var SCROLL_FX = Object.freeze({
+  /** 横移全长（秒）。负责人给的带是 0.45–0.6。 */
+  seconds: 0.52,
+  /** 接缝那道墨边的浓度（0-255）。 */
+  seamAlpha: 120,
+  /** 墨边宽度（设计像素），只是一条窄带，不是全屏 shader。 */
+  seamWidth: 28
+});
+var ART_FX = Object.freeze({
+  /** 墨线飞行全长（秒）。 */
+  castSeconds: 0.3,
+  /** 墨线粗细（设计像素）。 */
+  dashWidth: 26,
+  /** 落点溅墨直径（设计像素）。 */
+  landSize: 96
 });
 var INK_FX = Object.freeze({
   /** 整页洗墨转场全长（秒）。负责人试玩反馈 0.6 秒“一闪就过”，改为 1.4 秒：落墨洇开 + 慢慢洗掉。 */
@@ -10439,6 +10464,40 @@ function buildDiagnosticsModel(input) {
       `global legacy fallback: ${input.globalLegacyFallback ? "on" : "off"}`
     ]
   });
+}
+
+// src/matchup.ts
+var MATCH_MARK = Object.freeze({
+  advantage: "\u2191",
+  resist: "\u2193",
+  neutral: ""
+});
+function matchColor(match) {
+  if (match === "advantage") {
+    return COLOR.advantage;
+  }
+  if (match === "resist") {
+    return COLOR.resist;
+  }
+  return COLOR.muted;
+}
+function matchupOfMod(mod) {
+  if (mod >= 2) {
+    return "advantage";
+  }
+  if (mod > 0 && mod < 1) {
+    return "resist";
+  }
+  return "neutral";
+}
+function hasMark(match) {
+  return match === "advantage" || match === "resist";
+}
+
+// src/gesture.ts
+var LONG_PRESS_MS = 400;
+function pressKind(heldMs) {
+  return heldMs >= LONG_PRESS_MS ? "hold" : "tap";
 }
 
 // src/a11y.ts
@@ -11077,13 +11136,12 @@ function plateModel(plate) {
     maxHp: plate.maxHp,
     status: plateStatus(plate),
     affinity: plate.affinities.join("\xB7"),
-    rule: plate.rule
+    match: plate.match
   });
 }
 function plateLine(prefix, plate) {
   const aff = plate.affinities.length > 0 ? ` ${plate.affinities.join("\xB7")}` : "";
-  const rule = plate.rule ? ` ${plate.rule}` : "";
-  return `${prefix} ${plate.name}${aff}${rule} Lv ${plate.level} ${plate.hp}/${plate.maxHp} ${plateStatus(plate)}`;
+  return `${prefix} ${plate.name}${aff} Lv ${plate.level} ${plate.hp}/${plate.maxHp} ${plateStatus(plate)}`;
 }
 function buildBattleModel(input) {
   const byId = new Map(input.view.commands.map((command2) => [command2.id, command2]));
@@ -11185,6 +11243,27 @@ var SPECS = Object.freeze({
     select: (v) => v.seals
   }
 });
+function focusText(art) {
+  return art.focusLeft === null ? `${art.focus}` : `${art.focusLeft}/${art.focus}`;
+}
+function buildArtDetailSheet(item) {
+  const art = item.art;
+  if (!art) {
+    return null;
+  }
+  const power = `\u5A01\u529B ${art.power}`;
+  const focus = `\u7075\u529B ${focusText(art)}`;
+  const affinity = `\u7075\u6027 ${art.affinity}`;
+  return Object.freeze({
+    id: art.id,
+    title: art.name,
+    affinity,
+    power,
+    focus,
+    effects: art.effects,
+    lines: Object.freeze([affinity, power, focus, art.effects])
+  });
+}
 function confirmVerb(kind, name) {
   if (kind === "arts") {
     return `\u4F7F\u51FA${name}`;
@@ -11220,7 +11299,10 @@ function buildOverlayModel(input) {
   const selected = items.find((item) => item.id === input.selectedId) ?? null;
   const rows = items.map((item) => ({
     id: `${spec.pickAction}.${item.id}`,
-    label: item.detail ? `${item.label} ${item.detail}` : item.label,
+    // 术签只写术名：名字 + 克制/受制 + 伤N + 灵力挤在一格，负责人试玩时读不出来。
+    // 相性改成颜色记号（action.mark），细节留给长按详情页。
+    label: spec.screenId === "arts" || !item.detail ? item.label : `${item.label} ${item.detail}`,
+    ...item.match ? { mark: item.match } : {},
     ...item.lockedReason ? { enabled: false, disabledReason: item.lockedReason } : {}
   }));
   const block = items.length === 0 ? "\u73B0\u5728\u6CA1\u6709\u53EF\u9009\u9879" : !selected ? "\u5148\u9009\u4E00\u9879" : selected.lockedReason ? selected.lockedReason : null;
@@ -11244,6 +11326,49 @@ function buildOverlayModel(input) {
     ],
     lines: [`\u5171 ${items.length} \u9879`, selected ? `\u9009\u4E2D ${selected.label}` : "\u672A\u9009\u4E2D"]
   });
+}
+
+// src/screens/chart.ts
+function modText(mod) {
+  if (mod >= 2) {
+    return "2";
+  }
+  if (mod > 0 && mod < 1) {
+    return "\xBD";
+  }
+  return "\xB7";
+}
+function buildTypeChartModel(view) {
+  const labels = Array.from(view.labels);
+  const rows = labels.map((attacker, row) => ({
+    label: attacker,
+    cells: labels.map((defender, column) => {
+      const mod = view.cells[row]?.[column] ?? 1;
+      return {
+        attacker,
+        defender,
+        mod,
+        match: matchupOfMod(mod),
+        text: modText(mod)
+      };
+    })
+  }));
+  return Object.freeze({
+    title: "\u7075\u6027\u76F8\u514B",
+    hint: "\u7AD6\u770B\u653B\u51FB\u65B9\uFF0C\u6A2A\u770B\u9632\u5B88\u65B9\u30022 \u662F\u514B\u5236\uFF0C\xBD \u662F\u53D7\u5236\uFF0C\xB7 \u662F\u5E73\u5E38\u3002",
+    labels: Object.freeze(labels),
+    rows: Object.freeze(rows),
+    legend: Object.freeze([
+      { match: "advantage", text: "2 \u514B\u5236" },
+      { match: "resist", text: "\xBD \u53D7\u5236" },
+      { match: "neutral", text: "\xB7 \u5E73\u5E38" }
+    ])
+  });
+}
+function chartMod(model, attacker, defender) {
+  const row = model.rows.find((entry2) => entry2.label === attacker);
+  const cell = row?.cells.find((entry2) => entry2.defender === defender);
+  return cell ? cell.mod : null;
 }
 
 // src/screens/progress.ts
@@ -11480,7 +11605,10 @@ function battleLayout(frame) {
   const pad = SPACE.lg;
   const width = frame.content.width;
   const height = frame.content.height;
-  const topBar = box(0, height / 2 - pad - TOP_H / 2, width - pad * 2, TOP_H);
+  const helpSize = SPACE.xl + SPACE.md;
+  const help = box(width / 2 - pad - helpSize / 2, height / 2 - pad - helpSize / 2, helpSize, helpSize);
+  const topBarW = width - pad * 2 - helpSize - SPACE.sm;
+  const topBar = box(-width / 2 + pad + topBarW / 2, height / 2 - pad - TOP_H / 2, topBarW, TOP_H);
   const items = box(0, topBar.y - TOP_H / 2 - SPACE.sm - ITEM_BAR_H / 2, width - pad * 2, ITEM_BAR_H);
   const columnStack = COMMAND_H * 4 + SPACE.md * 3;
   const stackedColumns = columnStack + pad * 2 <= height ? 1 : 2;
@@ -11496,6 +11624,7 @@ function battleLayout(frame) {
     const fieldLeft = -width / 2 + pad;
     return {
       topBar,
+      help,
       items,
       log: log2,
       commands: commands2,
@@ -11511,6 +11640,7 @@ function battleLayout(frame) {
   const fieldBottom = log.y + LOG_H / 2 + pad;
   return {
     topBar,
+    help,
     items,
     log,
     commands,
@@ -12182,6 +12312,7 @@ function auditBudget(samples) {
   });
 }
 export {
+  ART_FX,
   BATTLE_ACTIONS,
   BUDGET,
   COLOR,
@@ -12193,6 +12324,8 @@ export {
   HP_COLOR,
   INK_FX,
   LOBBY_ACTIONS,
+  LONG_PRESS_MS,
+  MATCH_MARK,
   MATRIX_SIZE,
   MIN_HIT_SIZE,
   MODE_ACTION_PREFIX,
@@ -12206,6 +12339,7 @@ export {
   RADIUS,
   SCREEN_IDS,
   SCREEN_MANIFEST,
+  SCROLL_FX,
   SPACE,
   STARTER_ACTIONS,
   STATE_IDS,
@@ -12223,6 +12357,7 @@ export {
   battlePanelLayout,
   battlePanelRowCapacity,
   buildAchievementsModel,
+  buildArtDetailSheet,
   buildBattleModel,
   buildCodexEntryModel,
   buildCodexListModel,
@@ -12241,8 +12376,10 @@ export {
   buildStateModel,
   buildStatsModel,
   buildTitleModel,
+  buildTypeChartModel,
   buildViewport,
   cellKey,
+  chartMod,
   closeOverlay,
   contentCenterOffset,
   contrastRatio,
@@ -12250,6 +12387,7 @@ export {
   estimateTextLines,
   expectedMatrix,
   fitsScaledText,
+  hasMark,
   hitAreaOk,
   hpRatio,
   hpTone,
@@ -12258,10 +12396,14 @@ export {
   isPresentationOwned,
   isScreenId,
   itemTooltipBox,
+  matchColor,
+  matchupOfMod,
+  modText,
   motionDurationMs,
   openOverlay,
   overlaps,
   preferOverlayId,
+  pressKind,
   relativeLuminance,
   resolveAction,
   routeAfterCommand,

@@ -16,6 +16,8 @@ const ITEM_SIZE = 48;
 
 export interface BattleLayout {
   readonly topBar: LayoutBox;
+  /** 右上角的「？」：翻出八灵性相克表。与顶栏同一行，不盖任何东西。 */
+  readonly help: LayoutBox;
   readonly foePlate: LayoutBox;
   readonly foeArt: LayoutBox;
   readonly allyArt: LayoutBox;
@@ -96,7 +98,11 @@ export function battleLayout(frame: ResponsiveFrame): BattleLayout {
   const pad = SPACE.lg;
   const width = frame.content.width;
   const height = frame.content.height;
-  const topBar = box(0, height / 2 - pad - TOP_H / 2, width - pad * 2, TOP_H);
+  // 「？」是一颗 ≥44 的方印，钉在顶栏右端；顶栏让出它的宽度并靠左，两者不叠。
+  const helpSize = SPACE.xl + SPACE.md;
+  const help = box(width / 2 - pad - helpSize / 2, height / 2 - pad - helpSize / 2, helpSize, helpSize);
+  const topBarW = width - pad * 2 - helpSize - SPACE.sm;
+  const topBar = box(-width / 2 + pad + topBarW / 2, height / 2 - pad - TOP_H / 2, topBarW, TOP_H);
   const items = box(0, topBar.y - TOP_H / 2 - SPACE.sm - ITEM_BAR_H / 2, width - pad * 2, ITEM_BAR_H);
   // 四行竖列要这么高：装不下时退回 2×2，宁可挤两行也不能把按钮顶出屏幕。
   const columnStack = COMMAND_H * 4 + SPACE.md * 3;
@@ -116,6 +122,7 @@ export function battleLayout(frame: ResponsiveFrame): BattleLayout {
     const fieldLeft = -width / 2 + pad;
     return {
       topBar,
+      help,
       items,
       log,
       commands,
@@ -132,6 +139,7 @@ export function battleLayout(frame: ResponsiveFrame): BattleLayout {
   const fieldBottom = log.y + LOG_H / 2 + pad;
   return {
     topBar,
+    help,
     items,
     log,
     commands,

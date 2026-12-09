@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { selectBattleOverlays } from "@jingling/core";
-import { OVERLAY_ACTIONS, buildOverlayModel, preferOverlayId, type OverlayKind } from "./overlays.ts";
+import {
+  OVERLAY_ACTIONS,
+  buildArtDetailSheet,
+  buildOverlayModel,
+  preferOverlayId,
+  type OverlayKind,
+} from "./overlays.ts";
 
 const source = {
   active: {
@@ -166,6 +172,78 @@ describe("battle overlay models", () => {
     const model = buildOverlayModel({ kind: "arts", state: "normal", view, selectedId: "a1" });
     expect(model.primaryAction?.label).toBe("使出a1");
     expect(model.primaryAction?.enabled).toBe(true);
+  });
+
+  it("writes only the art name on the art button, never the detail", () => {
+    // 负责人试玩：名字 + 克制/受制 + 伤N + 灵力挤在一格，读不出来。术签只写名字。
+    const live = selectBattleOverlays({
+      ...source,
+      active: { ...source.active, artIds: ["cinder_claw"], focusLeft: { cinder_claw: 2 } },
+      foes: [{ ...source.foes[0]!, hp: 12, affinities: ["wood"] }],
+    });
+    expect(live.arts[0]?.detail).toContain("克制");
+
+    const model = buildOverlayModel({
+      kind: "arts",
+      state: "normal",
+      view: live,
+      selectedId: "cinder_claw",
+    });
+    const row = model.secondaryActions.find((action) => action.id === `${OVERLAY_ACTIONS.artsPick}.cinder_claw`);
+
+    expect(row?.label).toBe("灶爪");
+    expect(row?.label).not.toMatch(/克制|受制|伤|灵力|余|炎/);
+    // 相性改成颜色记号：炎打木=克制。
+    expect(row?.mark).toBe("advantage");
+  });
+
+  it("marks 受制 with a color mark instead of words, and leaves 1x unmarked", () => {
+    const weak = selectBattleOverlays({
+      ...source,
+      active: { ...source.active, artIds: ["cinder_claw"], focusLeft: { cinder_claw: 2 } },
+      foes: [{ ...source.foes[0]!, hp: 12, affinities: ["tide"] }],
+    });
+    const weakRow = buildOverlayModel({
+      kind: "arts",
+      state: "normal",
+      view: weak,
+      selectedId: "cinder_claw",
+    }).secondaryActions.find((action) => action.id === `${OVERLAY_ACTIONS.artsPick}.cinder_claw`);
+    expect(weakRow?.mark).toBe("resist");
+
+    const even = selectBattleOverlays({
+      ...source,
+      active: { ...source.active, artIds: ["cinder_claw"], focusLeft: { cinder_claw: 2 } },
+      foes: [{ ...source.foes[0]!, hp: 12, affinities: ["flame"] }],
+    });
+    const evenRow = buildOverlayModel({
+      kind: "arts",
+      state: "normal",
+      view: even,
+      selectedId: "cinder_claw",
+    }).secondaryActions.find((action) => action.id === `${OVERLAY_ACTIONS.artsPick}.cinder_claw`);
+    // 1 倍不挂记号，按钮上不多一个小符号。
+    expect(evenRow?.mark).toBeUndefined();
+  });
+
+  it("builds the long-press detail sheet from the shipped art row", () => {
+    const live = selectBattleOverlays({
+      ...source,
+      active: { ...source.active, artIds: ["cinder_claw"], focusLeft: { cinder_claw: 2 } },
+    });
+    const sheet = buildArtDetailSheet(live.arts[0]!);
+
+    expect(sheet?.title).toBe("灶爪");
+    expect(sheet?.affinity).toBe("灵性 炎");
+    expect(sheet?.power).toBe("威力 40");
+    // 灵力写剩余/上限，都来自 arts.json 的 focus 与场上 focusLeft。
+    expect(sheet?.focus).toBe("灵力 2/25");
+    expect(sheet?.effects).toContain("伤40");
+  });
+
+  it("has no detail sheet for rows that are not arts", () => {
+    expect(buildArtDetailSheet(view.party[0]!)).toBeNull();
+    expect(buildArtDetailSheet(view.targets[0]!)).toBeNull();
   });
 
   it("prefers a super-effective art when the list opens", () => {

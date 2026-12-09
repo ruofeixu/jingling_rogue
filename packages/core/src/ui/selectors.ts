@@ -12,7 +12,7 @@ import {
   type AccountProgress,
 } from "../run/run-session.ts";
 import { SETTINGS_TABS, type SettingsTab } from "../meta/settings.ts";
-import { GLOSSARY, boonKindLabel, formatAffinityRule, formatAilment, formatBoonHint, formatEggTier, formatMatchWord } from "./copy.ts";
+import { GLOSSARY, boonKindLabel, formatAffinityRule, formatAilment, formatArtHint, formatBoonHint, formatEggTier, formatMatchWord } from "./copy.ts";
 import { AFFINITY_CN } from "./layout.ts";
 import { getSpirit, loadTables } from "../tables/load-tables.ts";
 import { affinityMod } from "../combat/damage.ts";
@@ -304,9 +304,14 @@ export interface NameplateView {
   readonly ailment: string | null;
   /** 中文灵性，如「炎」。没有就空数组。 */
   readonly affinities: readonly string[];
-  /** 克谁、怕谁。没有灵性时为空串。 */
+  /** 克谁、怕谁。没有灵性时为空串。名牌不画这句，改用 match 的颜色记号。 */
   readonly rule: string;
+  /** 这只精怪自己的第一灵性对另一只的相性：克制 / 受制 / 平常。名牌只用颜色与箭头表达。 */
+  readonly match: MatchupView;
 }
+
+/** 相性三档。与 copy.formatMatchWord 同一套阈值（≥2 克制、<1 受制）。 */
+export type MatchupView = "advantage" | "resist" | "neutral";
 
 export interface BattleCommandView {
   readonly id: "art" | "party" | "bag" | "flee";
@@ -411,7 +416,10 @@ function affinityNames(ids: readonly string[] | undefined): string[] {
   return ids.filter((id): id is Affinity => id in AFFINITY_CN).map((id) => AFFINITY_CN[id]);
 }
 
-function nameplate(entity: BattleLike["active"] | BattleLike["foe"]): NameplateView {
+function nameplate(
+  entity: BattleLike["active"] | BattleLike["foe"],
+  match: MatchupView = "neutral",
+): NameplateView {
   const affinities = affinityNames(entity.affinities);
   return {
     id: entity.id,
@@ -423,7 +431,27 @@ function nameplate(entity: BattleLike["active"] | BattleLike["foe"]): NameplateV
     ailment: formatAilment(entity.ailment),
     affinities,
     rule: affinities.length > 0 ? formatAffinityRule(affinities) : "",
+    match,
   };
+}
+
+/** 自己的第一灵性打对手：只读 type-chart，不另立一张表。 */
+function matchupOf(
+  self: readonly string[] | undefined,
+  other: readonly string[] | undefined,
+): MatchupView {
+  const attacker = self?.[0];
+  if (!attacker || !other || other.length === 0) {
+    return "neutral";
+  }
+  const mod = affinityMod(attacker as Affinity, other as Affinity[], loadTables().typeChart);
+  if (mod >= 2) {
+    return "advantage";
+  }
+  if (mod > 0 && mod < 1) {
+    return "resist";
+  }
+  return "neutral";
 }
 
 export function selectBattle(battle: BattleLike, run: RunLike, log = ""): BattleView {
@@ -451,8 +479,8 @@ export function selectBattle(battle: BattleLike, run: RunLike, log = ""): Battle
     wave: run.wave,
     gold: run.gold,
     realmId: run.realmId,
-    ally: nameplate(battle.active),
-    foe: nameplate(battle.foe),
+    ally: nameplate(battle.active, matchupOf(battle.active.affinities, battle.foe.affinities)),
+    foe: nameplate(battle.foe, matchupOf(battle.foe.affinities, battle.active.affinities)),
     partySize: aliveParty,
     commands,
     items: [
@@ -464,6 +492,21 @@ export function selectBattle(battle: BattleLike, run: RunLike, log = ""): Battle
 }
 
 /** U7 战斗子界面投影。六类列表与锁定原因一次性给出，renderer 不判合法性。 */
+export interface ArtDetailView {
+  readonly id: string;
+  readonly name: string;
+  /** 中文灵性，如「炎」。 */
+  readonly affinity: string;
+  readonly affinityId: Affinity;
+  readonly power: number;
+  /** 表里的灵力上限（`arts.json` 的 focus）。 */
+  readonly focus: number;
+  /** 本场剩余灵力；不知道时为 null。 */
+  readonly focusLeft: number | null;
+  /** 效果短语，直接复用 `formatArtHint`，不另写一套文案。 */
+  readonly effects: string;
+}
+
 export interface OverlayItemView {
   readonly id: string;
   readonly label: string;
@@ -471,6 +514,61 @@ export interface OverlayItemView {
   readonly lockedReason: string | null;
   /** 术法才有：表里的灵性 id（flame/tide/…），给起手墨色用。 */
   readonly affinity?: string;
+  /** 术法才有：对场上活着的对手的相性，按钮只用颜色与箭头，不再写「克制/受制」。 */
+  readonly match?: MatchupView;
+  /** 术法才有：本场剩余灵力。 */
+  readonly focusLeft?: number;
+  /** 术法才有：长按详情页的数据，取自同一份 `arts.json`，不另建表。 */
+  readonly art?: ArtDetailView;
+}
+
+/** 术法详情：名字、灵性、威力、灵力、效果。表里没有这个 id 时返回 null。 */
+export function selectArtDetail(artId: string, focusLeft?: number | null): ArtDetailView | null {
+  const row = artRow(artId);
+  if (!row) {
+    return null;
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    affinity: AFFINITY_CN[row.affinity],
+    affinityId: row.affinity,
+    power: row.power,
+    focus: row.focus,
+    focusLeft: typeof focusLeft === "number" ? focusLeft : null,
+    effects: formatArtHint(row.effects, row.power),
+  };
+}
+
+/** 八灵性相克表的固定顺序：炎、潮、岩、木、霆、霜、影、光。 */
+export const TYPE_CHART_ORDER: readonly Affinity[] = [
+  "flame",
+  "tide",
+  "stone",
+  "wood",
+  "bolt",
+  "frost",
+  "shade",
+  "light",
+];
+
+export interface TypeChartView {
+  readonly affinityIds: readonly Affinity[];
+  readonly labels: readonly string[];
+  /** cells[攻][守]，数值就是 `type-chart.json` 里的倍率。 */
+  readonly cells: readonly (readonly number[])[];
+}
+
+/** 8×8 相克表投影。数值只读 `type-chart.json`，不重算、不改写。 */
+export function selectTypeChart(): TypeChartView {
+  const chart = loadTables().typeChart;
+  return freeze({
+    affinityIds: TYPE_CHART_ORDER,
+    labels: TYPE_CHART_ORDER.map((id) => AFFINITY_CN[id]),
+    cells: TYPE_CHART_ORDER.map((attacker) =>
+      TYPE_CHART_ORDER.map((defender) => chart[attacker][defender]),
+    ),
+  });
 }
 
 export interface BattleOverlaysView {
@@ -511,16 +609,34 @@ function artRow(artId: string) {
   return loadTables().arts.find((row) => row.id === artId);
 }
 
-function livingFoeMatch(affinity: Affinity, foes: readonly OverlaySourceEntity[]): string | null {
+function livingFoeMods(affinity: Affinity, foes: readonly OverlaySourceEntity[]): number[] {
   const living = foes.filter((foe) => foe.hp > 0 && (foe.affinities?.length ?? 0) > 0);
   if (living.length === 0) {
-    return null;
+    return [];
   }
   const chart = loadTables().typeChart;
-  const words = living.map((foe) =>
-    formatMatchWord(affinityMod(affinity, foe.affinities as Affinity[], chart)),
-  );
-  return new Set(words).size === 1 ? words[0]! : "看目标";
+  return living.map((foe) => affinityMod(affinity, foe.affinities as Affinity[], chart));
+}
+
+function livingFoeMatch(affinity: Affinity, foes: readonly OverlaySourceEntity[]): string | null {
+  const words = livingFoeMods(affinity, foes).map(formatMatchWord);
+  if (words.length === 0) {
+    return null;
+  }
+  const same = words.every((word) => word === words[0]);
+  return same ? words[0]! : "看目标";
+}
+
+/** 对手不止一只且相性不一时不给颜色记号（按钮上只写名字，记号会骗人）。 */
+function livingFoeMatchup(affinity: Affinity, foes: readonly OverlaySourceEntity[]): MatchupView {
+  const words = livingFoeMods(affinity, foes).map(formatMatchWord);
+  if (words.length === 0 || !words.every((word) => word === words[0])) {
+    return "neutral";
+  }
+  if (words[0] === "克制") {
+    return "advantage";
+  }
+  return words[0] === "受制" ? "resist" : "neutral";
 }
 
 function unitDetail(entity: OverlaySourceEntity): string {
@@ -535,22 +651,28 @@ export function selectBattleOverlays(source: OverlaySource): BattleOverlaysView 
     const left = source.active.focusLeft?.[artId];
     const exhausted = typeof left === "number" && left <= 0;
     const tags: string[] = [];
+    let match: MatchupView = "neutral";
     if (row?.affinity) {
       tags.push(AFFINITY_CN[row.affinity]);
-      const match = livingFoeMatch(row.affinity, source.foes);
-      if (match) {
-        tags.push(match);
+      const word = livingFoeMatch(row.affinity, source.foes);
+      if (word) {
+        tags.push(word);
       }
+      match = livingFoeMatchup(row.affinity, source.foes);
     }
     if (typeof left === "number") {
       tags.push(`余 ${left}`);
     }
+    const art = row ? selectArtDetail(artId, left ?? null) : null;
     return {
       id: artId,
       label: row?.name ?? artId,
       detail: tags.join(" "),
       lockedReason: exhausted ? "这一式已经用尽" : null,
       ...(row?.affinity ? { affinity: row.affinity } : {}),
+      ...(match === "neutral" ? {} : { match }),
+      ...(typeof left === "number" ? { focusLeft: left } : {}),
+      ...(art ? { art } : {}),
     };
   });
 

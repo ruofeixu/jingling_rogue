@@ -46,6 +46,8 @@ export {
   selectAchievements,
   selectBattle,
   selectBattleOverlays,
+  selectArtDetail,
+  selectTypeChart,
   selectRunProgress,
   selectOutcome,
   selectCodexEntry,
@@ -60,6 +62,9 @@ export {
   type BattleCommandView,
   type BattleOverlaysView,
   type OverlayItemView,
+  type ArtDetailView,
+  type TypeChartView,
+  type MatchupView,
   type ProgressRowView,
   type RewardDeltaView,
   type RunProgressView,
@@ -88,6 +93,7 @@ export {
   type StatsView,
 } from "./ui/selectors.ts";
 export { THEME } from "./ui/theme.ts";
+export { TYPE_CHART_ORDER } from "./ui/selectors.ts";
 export { iconFill, itemIcon, sealIcon } from "./ui/item-icon.ts";
 export type { ItemIconId } from "./ui/item-icon.ts";
 export { moveCharm } from "./run/move-charm.ts";

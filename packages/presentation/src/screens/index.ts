@@ -34,6 +34,23 @@ export {
   type BattleScreenModel,
   type PlateModel,
 } from "./battle.ts";
-export { OVERLAY_ACTIONS, buildOverlayModel, preferOverlayId, type OverlayKind, type OverlayModelInput } from "./overlays.ts";
+export {
+  OVERLAY_ACTIONS,
+  buildArtDetailSheet,
+  buildOverlayModel,
+  preferOverlayId,
+  type ArtDetailSheet,
+  type OverlayKind,
+  type OverlayModelInput,
+} from "./overlays.ts";
+export {
+  buildTypeChartModel,
+  chartMod,
+  modText,
+  type TypeChartCell,
+  type TypeChartLegend,
+  type TypeChartModel,
+  type TypeChartRow,
+} from "./chart.ts";
 export { PROGRESS_ACTIONS, buildProgressModel, type ProgressKind, type ProgressModelInput } from "./progress.ts";
 export { OUTCOME_ACTIONS, buildOutcomeModel, type OutcomeKind, type OutcomeModelInput } from "./outcome.ts";

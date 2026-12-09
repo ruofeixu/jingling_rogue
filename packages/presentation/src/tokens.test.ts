@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { THEME } from "@jingling/core";
-import { COLOR, MOTION, RADIUS, SPACE, TYPE, inkToneForAffinity, toHex, toRgba } from "./tokens.ts";
+import { ART_FX, COLOR, MOTION, RADIUS, SCROLL_FX, SPACE, TYPE, inkToneForAffinity, toHex, toRgba } from "./tokens.ts";
+import { CONTRAST_BODY, contrastRatio } from "./a11y.ts";
 
 describe("design tokens", () => {
   it("keeps colors in sync with the shipped ink theme", () => {
@@ -10,6 +11,25 @@ describe("design tokens", () => {
     expect(COLOR.accent).toEqual(THEME.accent);
     expect(COLOR.edge).toEqual(THEME.edge);
     expect(COLOR.muted).toEqual(THEME.muted);
+    // 克制/受制也是主题色，不是渲染层自己挑的绿和红。
+    expect(COLOR.advantage).toEqual(THEME.advantage);
+    expect(COLOR.resist).toEqual(THEME.resist);
+  });
+
+  it("keeps the 克制/受制 marks readable on paper, panels and slips", () => {
+    // 记号是颜色，不是字：必须过 4.5:1，否则色弱玩家看不出。
+    for (const [name, token] of [
+      ["advantage", COLOR.advantage],
+      ["resist", COLOR.resist],
+    ] as const) {
+      for (const [bgName, bg] of [
+        ["paper", COLOR.paper],
+        ["panel", COLOR.panel],
+        ["slip", COLOR.slip],
+      ] as const) {
+        expect(contrastRatio(token, bg), `${name} on ${bgName}`).toBeGreaterThanOrEqual(CONTRAST_BODY);
+      }
+    }
   });
 
   it("exposes every color as an rgb triple", () => {
@@ -74,5 +94,25 @@ describe("design tokens", () => {
     expect(Object.isFrozen(TYPE)).toBe(true);
     expect(Object.isFrozen(SPACE)).toBe(true);
     expect(Object.isFrozen(MOTION)).toBe(true);
+    expect(Object.isFrozen(SCROLL_FX)).toBe(true);
+    expect(Object.isFrozen(ART_FX)).toBe(true);
+  });
+
+  it("scrolls the handscroll in 0.45-0.6s instead of the 1.4s full-page wash", () => {
+    // 负责人：整页洗墨 1.4 秒太硬，换成横向画卷。
+    expect(SCROLL_FX.seconds).toBeGreaterThanOrEqual(0.45);
+    expect(SCROLL_FX.seconds).toBeLessThanOrEqual(0.6);
+    expect(SCROLL_FX.seamWidth).toBeGreaterThan(0);
+    expect(SCROLL_FX.seamAlpha).toBeGreaterThan(0);
+    expect(SCROLL_FX.seamAlpha).toBeLessThanOrEqual(255);
+    // 洗墨时长仍留在 token 里（保留一次性用法），但换页不再走它。
+    expect(MOTION.reducedMaxMs).toBeLessThanOrEqual(150);
+  });
+
+  it("gives the art cast beat its own window inside 0.15-0.45s", () => {
+    expect(ART_FX.castSeconds).toBeGreaterThanOrEqual(0.15);
+    expect(ART_FX.castSeconds).toBeLessThanOrEqual(0.45);
+    expect(ART_FX.dashWidth).toBeGreaterThan(0);
+    expect(ART_FX.landSize).toBeGreaterThan(0);
   });
 });

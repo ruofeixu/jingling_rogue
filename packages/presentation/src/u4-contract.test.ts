@@ -60,7 +60,8 @@ describe("U4 shared shell contract", () => {
   });
 
   it("is wired into the shell for the eight lobby routes", () => {
-    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8");
+    const shell = readFileSync(resolve(REPO, "assets/scripts/app/AppShell.ts"), "utf8") +
+      readFileSync(resolve(REPO, "assets/scripts/app/PageRenderers.ts"), "utf8");
 
     expect(shell).toContain("LobbyScreen");
     for (const id of [

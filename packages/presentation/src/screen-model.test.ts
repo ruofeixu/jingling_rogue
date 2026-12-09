@@ -68,4 +68,29 @@ describe("ScreenModel", () => {
       }),
     ).toThrow(/action id/);
   });
+
+  it("marks the current item as selected without disabling it", () => {
+    const model = buildScreenModel({
+      screenId: "settings",
+      state: "normal",
+      accessibleName: "设置",
+      secondaryActions: [
+        { id: "settings.tab.general", label: "通用", selected: true },
+        { id: "settings.tab.audio", label: "声音" },
+        { id: "settings.toggle.layout", label: "布局 触控", enabled: false, disabledReason: "只用触控" },
+      ],
+    });
+    const [current, other, locked] = model.secondaryActions;
+
+    // 选中不是第三种不可用状态：enabled 仍为 true，没有禁用理由。
+    expect(current?.selected).toBe(true);
+    expect(current?.enabled).toBe(true);
+    expect(current?.disabledReason).toBeNull();
+    // 未选中的缺省 false，不靠 undefined 判断。
+    expect(other?.selected).toBe(false);
+    // 真正的禁用不受影响。
+    expect(locked?.selected).toBe(false);
+    expect(locked?.enabled).toBe(false);
+    expect(locked?.disabledReason).toBe("只用触控");
+  });
 });

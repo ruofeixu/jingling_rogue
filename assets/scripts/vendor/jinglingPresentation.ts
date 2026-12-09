@@ -54,7 +54,8 @@ function buildAction(input) {
     id: input.id,
     label: input.label,
     enabled,
-    disabledReason: enabled ? null : input.disabledReason ?? null
+    disabledReason: enabled ? null : input.disabledReason ?? null,
+    selected: input.selected === true
   });
 }
 function buildScreenModel(input) {
@@ -10783,7 +10784,8 @@ function buildSettingsModel(input) {
   const tabs = input.view.tabs.map((name) => ({
     id: `settings.tab.${name}`,
     label: settingsTabName(String(name)),
-    ...name === tab ? { enabled: false, disabledReason: "\u5F53\u524D\u9879" } : {}
+    // 当前分组是"选中"而不是"坏了"：照常可点，描一道朱砂细边。
+    ...name === tab ? { selected: true } : {}
   }));
   const options = settingsOptionRows(tab, input.view.values);
   return buildStateModel({
@@ -10910,7 +10912,10 @@ function buildAchievementsModel(input) {
       ...paged.slice.map((row) => ({
         id: `${LOBBY_ACTIONS.claimAchievement}.${row.id}`,
         label: row.name,
-        ...row.id === input.selectedId ? { enabled: false, disabledReason: "\u5F53\u524D\u6761\u76EE" } : row.earned ? {} : { enabled: false, disabledReason: row.hidden ? "\u9690\u85CF\u6210\u5C31" : "\u5C1A\u672A\u8FBE\u6210" }
+        ...row.id === input.selectedId ? (
+          // 正在看的这一行是选中，不是禁用；下面的 reason 已经写着进度。
+          { selected: true }
+        ) : row.earned ? {} : { enabled: false, disabledReason: row.hidden ? "\u9690\u85CF\u6210\u5C31" : "\u5C1A\u672A\u8FBE\u6210" }
       })),
       ...pagerRows(LOBBY_ACTIONS.pageAchievements, paged.page, paged.pages)
     ],
@@ -10995,7 +11000,7 @@ function buildGlossaryModel(input) {
       ...paged.slice.map((term) => ({
         id: `${LOBBY_ACTIONS.openTerm}.${term.term}`,
         label: term.term,
-        ...term.term === input.selectedTerm ? { enabled: false, disabledReason: "\u5F53\u524D\u8BCD\u6761" } : {}
+        ...term.term === input.selectedTerm ? { selected: true } : {}
       })),
       ...pagerRows(LOBBY_ACTIONS.pageGlossary, paged.page, paged.pages)
     ],

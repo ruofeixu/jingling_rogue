@@ -27,6 +27,9 @@ const PRESS_SCALE = 0.94;
 const PRESS_IN_SEC = 0.06;
 const PRESS_OUT_SEC = 0.09;
 
+/** 选中行那一道朱砂细边（设计像素）。比禁用态的淡墨描边重，但不抢主行动。 */
+const SELECTED_BORDER = 3;
+
 function scaleTo(node: Node, scale: number, seconds: number): void {
   Tween.stopAllByTarget(node);
   tween(node)
@@ -113,6 +116,19 @@ export function makeButton(parent: Node, opts: ButtonOptions, onTap?: () => void
   }
   if (!opts.action.enabled) {
     node.addComponent(UIOpacity).opacity = 140;
+  }
+
+  // 当前项：不是禁用。满不透明度 + 一道朱砂细边，一眼看出"这条正被选中"，
+  // 再点一次就是重选一次（列表壳照常下发同一个 action id）。
+  if (opts.action.selected) {
+    const ring = new Node("selected");
+    ring.layer = node.layer;
+    node.addChild(ring);
+    const ringGraphics = ring.addComponent(Graphics);
+    ringGraphics.roundRect(-opts.width / 2, -opts.height / 2, opts.width, opts.height, RADIUS.control);
+    ringGraphics.strokeColor = color(COLOR.accent);
+    ringGraphics.lineWidth = SELECTED_BORDER;
+    ringGraphics.stroke();
   }
 
   // 可选图标（有素材才画）

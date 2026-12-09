@@ -8,6 +8,7 @@ import {
   type Viewport,
 } from "../../vendor/jinglingPresentation";
 import { attachPortraitSprite } from "../../ui/portrait";
+import { idleBreath, stopIdleBreath } from "../ui/HitFx.ts";
 import { makeButton } from "../ui/Button.ts";
 import { makePanel } from "../ui/Panel.ts";
 import { addLabel } from "../ui/Text.ts";
@@ -15,6 +16,8 @@ import { addLabel } from "../ui/Text.ts";
 export interface ScreenRenderOptions {
   readonly viewport: Viewport;
   readonly textScale?: number;
+  /** 跟着账号设置走。标题灶狸也呼吸，减少动效时不动。 */
+  readonly reduceMotion?: boolean;
   readonly onAction?: (actionId: string) => void;
 }
 
@@ -36,6 +39,8 @@ const MASCOT_ID = "zao_li";
  */
 export class TitleScreen {
   private root: Node | null = null;
+  /** 灶狸立绘节点：呼吸的载体，卸载前要先停。 */
+  private mascot: Node | null = null;
 
   mount(parent: Node, model: ScreenModel, opts: ScreenRenderOptions): Node {
     this.unmount();
@@ -86,6 +91,10 @@ export class TitleScreen {
     mascot.addComponent(UITransform).setContentSize(layout.mascot.width, layout.mascot.height);
     mascot.setPosition(layout.mascot.x, layout.mascot.y, 0);
     attachPortraitSprite(mascot, MASCOT_ID, layout.mascot.width, layout.mascot.height);
+    // 和起始三选一、战斗立绘同一套呼吸：只缩放，不加帧；减少动效时自己跳过。
+    if (idleBreath(mascot, opts.reduceMotion === true)) {
+      this.mascot = mascot;
+    }
 
     if (model.primaryAction) {
       const action = model.primaryAction;
@@ -144,6 +153,9 @@ export class TitleScreen {
     if (!this.root) {
       return;
     }
+    // 先停呼吸再销毁：tween 追着已销毁的节点走会在真机上报警。
+    stopIdleBreath([this.mascot]);
+    this.mascot = null;
     this.root.removeFromParent();
     this.root.destroy();
     this.root = null;

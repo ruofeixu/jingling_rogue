@@ -229,6 +229,59 @@ describe("lobby screen models", () => {
     expect(model.primaryAction?.enabled).toBe(false);
   });
 
+  it("the current settings tab is selected, not disabled", () => {
+    const model = buildSettingsModel({ state: "normal", view: selectSettings(account) });
+    const tabs = model.secondaryActions.filter((a) => a.id.startsWith("settings.tab."));
+    const current = tabs.find((a) => a.selected);
+
+    expect(current, "one tab is the current one").toBeTruthy();
+    // 当前项看着像坏按钮是这次要修的问题：选中行必须照常可用、无禁用理由。
+    expect(current?.enabled).toBe(true);
+    expect(current?.disabledReason).toBeNull();
+    for (const tab of tabs) {
+      if (tab.selected) {
+        continue;
+      }
+      expect(tab.enabled, tab.id).toBe(true);
+    }
+    // 真正不可用的分组项（比如只用触控的布局）仍然禁用并带原因。
+    const controls = buildSettingsModel({ state: "normal", view: selectSettings(account), tab: "controls" });
+    const layout = controls.secondaryActions.find((a) => a.id === "settings.toggle.layout");
+    expect(layout?.enabled).toBe(false);
+    expect(layout?.disabledReason).toMatch(/./);
+  });
+
+  it("the selected glossary term is selected, not disabled", () => {
+    const view = selectGlossary();
+    const term = view.terms[0];
+    const model = buildGlossaryModel({ state: "normal", view, selectedTerm: term.term });
+    const row = model.secondaryActions.find((a) => a.id === `glossary.open-term.${term.term}`);
+
+    expect(row?.selected).toBe(true);
+    expect(row?.enabled).toBe(true);
+    expect(row?.disabledReason).toBeNull();
+  });
+
+  it("the selected achievement row is selected, not disabled", () => {
+    const view = selectAchievements(account);
+    const row = view.rows[0];
+    const model = buildAchievementsModel({ state: "normal", view, selectedId: row.id, pageSize: 6 });
+    const hit = model.secondaryActions.find((a) => a.id === `achievements.claim.${row.id}`);
+
+    expect(hit?.selected).toBe(true);
+    expect(hit?.enabled).toBe(true);
+    expect(hit?.disabledReason).toBeNull();
+    // 没达成、也没选中的行仍然是禁用，带原因（真正的禁用没被一起放开）。
+    const unearned = view.rows.find((r) => r.id !== row.id && !r.earned);
+    if (unearned) {
+      const rest = model.secondaryActions.find((a) => a.id === `achievements.claim.${unearned.id}`);
+      expect(rest?.selected).toBe(false);
+      if (rest?.enabled === false) {
+        expect(rest.disabledReason).toMatch(/./);
+      }
+    }
+  });
+
   it("glossary and codex can turn the page", () => {
     const glossary = buildGlossaryModel({ state: "normal", view: selectGlossary(), pageSize: 6, page: 0 });
     const codex = buildCodexListModel({ state: "normal", view: selectCodexList(account), pageSize: 6, page: 0 });
@@ -280,7 +333,9 @@ describe('B5c copy: nothing English or internal leaks into the lobby pages', () 
     expect(labels).toContain('金钱 开');
     expect(labels).toContain('伤害数字 开');
     expect(labels).toContain('少动效 关');
-    expect(model.secondaryActions.find((a) => a.id === 'settings.tab.display')?.enabled).toBe(false);
+    expect(model.secondaryActions.find((a) => a.id === 'settings.tab.display')?.selected).toBe(true);
+    // 当前分组是选中，不是禁用：看着不像坏按钮，点一下仍是重选。
+    expect(model.secondaryActions.find((a) => a.id === 'settings.tab.display')?.enabled).toBe(true);
   });
 
   it('settings that have no shipping effect stay visible but disabled', () => {

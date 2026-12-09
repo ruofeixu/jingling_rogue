@@ -489,6 +489,35 @@ describe("product-side feedback echoes (research §5 items 6–9)", () => {
     expect(fx).not.toMatch(/\b0\.(05|12|16|08|26)\b/);
   });
 
+  it("keeps the breath amplitude in one tunable constant, visible on ink portraits", () => {
+    const fx = app("app/ui/HitFx.ts");
+    const title = app("app/screens/TitleScreen.ts");
+
+    // 幅度和周期只在一处：0.97 / 1.05 才能在立绘上看出来（0.99 / 1.03 几乎看不见）。
+    expect(fx).toContain("export const BREATH_FX");
+    expect(fx).toMatch(/squashX:\s*0\.97/);
+    expect(fx).toMatch(/stretchY:\s*1\.05/);
+    expect(fx).toMatch(/seconds:\s*2\.4/);
+    expect(fx).toContain("BREATH_FX.squashX");
+    expect(fx).toContain("BREATH_FX.stretchY");
+    // 仍是正弦进出，不做 UI 抖动。
+    expect(fx).toContain('easing: "sineInOut"');
+
+    // 标题灶狸也呼吸，卸载前先停。
+    expect(title).toContain("idleBreath");
+    expect(title).toContain("stopIdleBreath");
+    expect(title).toContain("reduceMotion");
+  });
+
+  it("collapses a fainted fighter over HIT_FX.collapse, not the hit squash", () => {
+    const fx = app("app/ui/HitFx.ts");
+
+    expect(fx).toContain("HIT_FX.collapse");
+    // 受击回弹还留给 squash，两个时长不混用。
+    expect(fx).toMatch(/shakeAndSquash[\s\S]*HIT_FX\.squash/);
+    expect(entry.HIT_FX.collapse).toBeGreaterThan(entry.HIT_FX.squash);
+  });
+
   it("gives the target-select overlay a miss hit area without a layout rewrite", () => {
     const battle = app("app/screens/BattleScreen.ts");
 

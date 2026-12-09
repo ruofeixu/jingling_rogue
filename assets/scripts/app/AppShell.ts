@@ -84,6 +84,9 @@ const { ccclass } = _decorator;
 /** 陈列路由是壳层保留 id，与产品矩阵无关；U2 用它检查基础组件。 */
 export const GALLERY_ROUTE_ID = "gallery";
 
+/** 大厅反馈（已选中 / 已变更 / 已保存）在屏幕上停留的秒数，到点自己收掉。 */
+const FEEDBACK_SECONDS = 1.2;
+
 /** 路由 → 背景贴图名。战斗/弹层用战场，局内推进用室内，其余用大厅。 */
 const BATTLE_BG: ReadonlySet<string> = new Set([
   "battle", "arts", "switch", "party", "bag", "target", "catch",
@@ -554,10 +557,35 @@ export class AppShell extends Component {
   /** 刚点的这一下要有回声：已选中 / 已变更 / 已保存。文字由列表壳显示，壳层只管写。 */
   private feedback: string | null = null;
   private feedbackScreen: string | null = null;
+  /** 还在跑的自清计时器；换页、卸载、再点一次都要收掉，不能留到卸载之后。 */
+  private feedbackTimer: (() => void) | null = null;
 
   private setFeedback(screenId: string, text: string): void {
     this.feedback = text;
     this.feedbackScreen = screenId;
+    this.clearFeedbackTimer();
+    // 一句话自己收掉：约 1.2 秒后若还停在这一页就清空并重挂，不留一句过时的"已选中"。
+    const fire = (): void => {
+      this.feedbackTimer = null;
+      if (this.feedbackScreen !== screenId) {
+        return;
+      }
+      this.feedback = null;
+      this.feedbackScreen = null;
+      if (this.routeId === screenId) {
+        this.route(screenId);
+      }
+    };
+    this.feedbackTimer = fire;
+    this.scheduleOnce(fire, FEEDBACK_SECONDS);
+  }
+
+  private clearFeedbackTimer(): void {
+    if (!this.feedbackTimer) {
+      return;
+    }
+    this.unschedule(this.feedbackTimer);
+    this.feedbackTimer = null;
   }
 
   /** 当前页里某个 action id 的中文标签；找不到就退回动作参数。 */
@@ -718,6 +746,8 @@ export class AppShell extends Component {
   onDestroy(): void {
     director.off(UI_SKIN_READY_EVENT, this.onSkinReady, this);
     view.off("canvas-resize", this.onResize, this);
+    // 壳层销毁后不再需要那句反馈，计时器一并收掉，不留悬空回调。
+    this.clearFeedbackTimer();
     this.unmount();
   }
 
@@ -751,7 +781,7 @@ export class AppShell extends Component {
     makeButton(
       host,
       {
-        action: { id: action.id, label: action.label, enabled: true, disabledReason: null },
+        action: { id: action.id, label: action.label, enabled: true, disabledReason: null, selected: false },
         x: box.x,
         y: box.y,
         width: box.width,
@@ -773,6 +803,7 @@ export class AppShell extends Component {
     if (this.feedbackScreen !== null && this.feedbackScreen !== screenId) {
       this.feedback = null;
       this.feedbackScreen = null;
+      this.clearFeedbackTimer();
     }
     this.cameFromBattle = prev !== null && BATTLE_BG.has(prev);
     const changed = prev !== null && screenId !== prev && !(BATTLE_BG.has(prev) && BATTLE_BG.has(screenId));
@@ -914,6 +945,7 @@ export class AppShell extends Component {
       this.titleScreen.mount(host, this.model, {
         viewport: this.viewport,
         textScale: this.textScale,
+        reduceMotion: this.reduceMotion,
         onAction: (id) => this.dispatch(id),
       });
       return;

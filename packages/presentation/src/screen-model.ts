@@ -44,6 +44,12 @@ export interface ScreenAction {
   readonly enabled: boolean;
   /** 不可用时必须给出可读原因，避免出现无解释的灰按钮。 */
   readonly disabledReason: string | null;
+  /**
+   * 当前项：设置里正在看的分组、名词表里正在读的词条、成就里正在看的那一行。
+   * 选中不是禁用——仍然是满不透明度、描一道朱砂细边、照常可点（再点一次等于重选）。
+   * 真正的不可用（空槽、没见过的精怪、没有凡券）走 enabled: false + disabledReason。
+   */
+  readonly selected: boolean;
 }
 
 export interface ScreenModel {
@@ -63,6 +69,8 @@ export interface ScreenActionInput {
   readonly label: string;
   readonly enabled?: boolean;
   readonly disabledReason?: string;
+  /** 当前项，缺省 false。选中项由渲染层画高亮，不改成禁用。 */
+  readonly selected?: boolean;
 }
 
 export interface ScreenModelInput {
@@ -107,6 +115,7 @@ function buildAction(input: ScreenActionInput): ScreenAction {
     label: input.label,
     enabled,
     disabledReason: enabled ? null : (input.disabledReason ?? null),
+    selected: input.selected === true,
   });
 }
 
